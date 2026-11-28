@@ -164,6 +164,8 @@ class DetallePedido(models.Model):
     producto = models.ForeignKey(Producto, on_delete=models.PROTECT)
     cantidad = models.PositiveIntegerField()
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=0)
+    # Ingredientes que se quitan en ESTA línea del pedido («completo sin palta»): no se descuentan del inventario.
+    sin_insumos = models.ManyToManyField(Insumo, blank=True, related_name="quitado_en_detalles")
 
     def subtotal(self):
         return self.precio_unitario * self.cantidad
@@ -171,6 +173,9 @@ class DetallePedido(models.Model):
 
 class DetalleAgregado(models.Model):
     pedido = models.ForeignKey(Pedido, on_delete=models.CASCADE, related_name="agregados")
+    # Si se pidió para un producto en particular, apunta a esa línea; si es nulo, es un agregado suelto del pedido.
+    detalle = models.ForeignKey(DetallePedido, null=True, blank=True, on_delete=models.CASCADE,
+                                related_name="agregados_linea")
     agregado = models.ForeignKey(Agregado, on_delete=models.PROTECT)
     cantidad = models.PositiveIntegerField()
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=0)

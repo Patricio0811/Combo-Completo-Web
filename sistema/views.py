@@ -41,8 +41,9 @@ def inicio(request):
 # ---------- Garzón (HU01) ----------
 @rol_requerido("garzon")
 def garzon(request):
-    productos = [{"id": p.pk, "nombre": p.nombre, "precio": int(p.precio)}
-                 for p in Producto.objects.filter(activo=True)]
+    productos = [{"id": p.pk, "nombre": p.nombre, "precio": int(p.precio),
+                  "ingredientes": [{"id": r.insumo_id, "nombre": r.insumo.nombre} for r in p.recetas.all()]}
+                 for p in Producto.objects.filter(activo=True).prefetch_related("recetas__insumo")]
     agregados = [{"id": a.pk, "nombre": a.nombre, "precio": int(a.precio)}
                  for a in Agregado.objects.filter(activo=True)]
     return render(request, "sistema/garzon.html", {"productos": productos, "agregados": agregados})
@@ -93,10 +94,13 @@ def _cantidad(x):
 
 def _item_comanda(d):
     """Producto de la comanda con su detalle y los insumos que consume (para la vista ampliada de cocina)."""
+    quitados = {i.pk: i.nombre for i in d.sin_insumos.all()}
     return {
         "n": d.producto.nombre, "c": d.cantidad, "d": d.producto.detalle,
+        "sin": sorted(quitados.values()),                                    # «SIN palta»: lo ve la cocina
+        "ag": [{"n": a.agregado.nombre, "c": a.cantidad} for a in d.agregados_linea.all()],
         "ins": [{"n": r.insumo.nombre, "c": _cantidad(r.cantidad_por_unidad * d.cantidad), "u": r.insumo.unidad}
-                for r in d.producto.recetas.all()],
+                for r in d.producto.recetas.all() if r.insumo_id not in quitados],   # solo lo que realmente se usa
     }
 
 
@@ -116,7 +120,8 @@ def api_comandas(request):
     comandas = (Comanda.objects.exclude(estado="lista").exclude(pedido__estado="anulado")
                 .select_related("pedido", "pedido__pedidolocal", "pedido__pedidoretiro",
                                 "pedido__pedidodomicilio__cliente")
-                .prefetch_related("pedido__detalles__producto__recetas__insumo",
+                .prefetch_related("pedido__detalles__producto__recetas__insumo", "pedido__detalles__sin_insumos",
+                                  "pedido__detalles__agregados_linea__agregado",
                                   "pedido__agregados__agregado__recetas__insumo").order_by("hora_llegada"))
     ahora = timezone.now()
     data = []
@@ -127,7 +132,8 @@ def api_comandas(request):
             "estado": c.estado, "obs": p.observaciones,
             "segundos": int((ahora - c.hora_llegada).total_seconds()),
             "hora": timezone.localtime(c.hora_llegada).strftime("%H:%M"),
-            "items": [_item_comanda(d) for d in p.detalles.all()] + [_item_agregado(a) for a in p.agregados.all()],
+            "items": [_item_comanda(d) for d in p.detalles.all()]
+            + [_item_agregado(a) for a in p.agregados.all() if a.detalle_id is None],   # los de una línea van dentro de ella
         })
     return JsonResponse({"comandas": data})
 

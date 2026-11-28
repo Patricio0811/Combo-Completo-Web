@@ -30,6 +30,8 @@
     c.items.forEach((i) => {
       const li = el("li");
       li.append(el("span", "linea-prod", `${i.c} × ${i.n}`));
+      if (i.sin && i.sin.length) li.append(el("span", "sin", "SIN " + i.sin.join(", ")));   // ingredientes que se quitan
+      (i.ag || []).forEach((a) => li.append(el("span", "mas", `+ ${a.n}${a.c > 1 ? ` ×${a.c}` : ""}`)));   // agregados del producto
       if (abierta) {   // vista ampliada: de qué está hecho cada producto
         const det = el("div", "detalle-prod");
         det.append(el("p", "", i.d ? i.d : "Sin detalle cargado para este producto."));

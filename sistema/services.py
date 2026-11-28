@@ -68,17 +68,41 @@ def _leer_agregados(agregados):
     return list(pedidos.items())
 
 
+def _leer_items(items):
+    """Cada línea trae producto y cantidad y, opcionalmente, «sin» (ingredientes que se quitan en esa línea)
+    y «agregados» propios (cantidad por unidad), por ejemplo: un completo sin palta y con queso extra."""
+    if not isinstance(items, (list, tuple)):
+        raise ErrorNegocio("Datos del pedido no válidos.")
+    lineas = []
+    for i in items:
+        cantidad = int(i["cantidad"])
+        if cantidad <= 0:
+            continue
+        sin = i.get("sin") or []
+        if not isinstance(sin, (list, tuple)):
+            raise ErrorNegocio("Datos de los ingredientes que se quitan no válidos.")
+        quitar = set()
+        for x in sin:
+            texto = str(x).strip()
+            if not _ENTERO.match(texto):
+                raise ErrorNegocio("Hay un ingrediente no válido en el pedido.")
+            quitar.add(int(texto))
+        lineas.append((int(i["producto"]), cantidad, quitar, _leer_agregados(i.get("agregados"))))
+    return lineas
+
+
 @transaction.atomic
 def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None):
     """Guarda el pedido, la comanda y los descuentos de stock en una sola transacción."""
     if canal not in CANALES:
         raise ErrorNegocio("Debes elegir el canal de venta: Local, Retiro o Domicilio.")
-    items = [(int(i["producto"]), int(i["cantidad"])) for i in items if int(i["cantidad"]) > 0]
+    items = _leer_items(items)
     if not items:
         raise ErrorNegocio("El pedido no tiene productos.")
     agregados = _leer_agregados(agregados)
-    extras = Agregado.objects.in_bulk([a for a, _ in agregados])
-    for aid, _ in agregados:
+    ids_agregados = {a for a, _ in agregados} | {a for _, _, _, propios in items for a, _ in propios}
+    extras = Agregado.objects.in_bulk(ids_agregados)
+    for aid in ids_agregados:
         extra = extras.get(aid)
         if not extra or not extra.activo:
             raise ErrorNegocio("Hay un agregado que no existe o está inactivo.")
@@ -101,12 +125,21 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
         cliente = Cliente.objects.create(nombre=nombre[:100], telefono=tel, direccion=dire)
         pedido = PedidoDomicilio.objects.create(cliente=cliente, costo_envio=envio, **base)
 
-    productos = Producto.objects.in_bulk([p for p, _ in items])
-    for pid, cant in items:
+    productos = Producto.objects.in_bulk([p for p, _, _, _ in items])
+    for pid, cant, quitar, propios in items:
         prod = productos.get(pid)
         if not prod or not prod.activo:
             raise ErrorNegocio("Hay un producto que no existe o está inactivo.")
-        DetallePedido.objects.create(pedido=pedido, producto=prod, cantidad=cant, precio_unitario=prod.precio)
+        ingredientes = {r.insumo_id for r in prod.recetas.all()}
+        if not quitar <= ingredientes:
+            raise ErrorNegocio(f"«{prod.nombre}» no lleva ese ingrediente: no se puede quitar.")
+        detalle = DetallePedido.objects.create(pedido=pedido, producto=prod, cantidad=cant, precio_unitario=prod.precio)
+        if quitar:
+            detalle.sin_insumos.set(quitar)
+        for aid, por_unidad in propios:      # los agregados de una línea se aplican a cada unidad de esa línea
+            extra = extras[aid]
+            DetalleAgregado.objects.create(pedido=pedido, detalle=detalle, agregado=extra,
+                                           cantidad=por_unidad * cant, precio_unitario=extra.precio)
     for aid, cantidad in agregados:
         extra = extras[aid]
         DetalleAgregado.objects.create(
@@ -123,8 +156,11 @@ def descontar_insumos(pedido_id):
     """Descuenta insumos de productos y agregados, sin permitir stock insuficiente."""
     pedido = Pedido.objects.get(pk=pedido_id)
     necesarios = {}
-    for detalle in pedido.detalles.select_related("producto"):
+    for detalle in pedido.detalles.select_related("producto").prefetch_related("sin_insumos"):
+        quitados = {i.pk for i in detalle.sin_insumos.all()}
         for receta in Receta.objects.filter(producto=detalle.producto):
+            if receta.insumo_id in quitados:      # «sin palta»: ese insumo NO se descuenta del inventario
+                continue
             necesarios[receta.insumo_id] = (
                 necesarios.get(receta.insumo_id, Decimal(0)) + receta.cantidad_por_unidad * detalle.cantidad)
     for detalle in pedido.agregados.select_related("agregado"):

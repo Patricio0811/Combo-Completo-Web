@@ -122,6 +122,18 @@ Son 71 pruebas. Para correrlas contra PostgreSQL, deja `DATABASE_URL` definida e
 
 Para probarlo: `python manage.py test sistema.test_seguridad`. Antes de publicar: `DJANGO_DEBUG=False python manage.py check --deploy`.
 
+## Personalizar un producto del pedido (sin ingredientes y con agregados)
+
+En **Pedidos**, cada línea de la comanda tiene el botón **Personalizar**:
+
+- **Quitar ingredientes:** marca, por ejemplo, «Sin Palta». Ese ingrediente **no se descuenta del inventario** en ese pedido, y el precio no cambia. Solo se pueden quitar ingredientes que están en la receta del producto.
+- **Agregados para ese producto:** suma extras (por unidad del producto). Se cobran y **sí descuentan** sus insumos.
+- Si la línea tiene varias unidades, Personalizar separa **1 unidad** para no alterar las demás. Las unidades idénticas se vuelven a juntar solas.
+- La **cocina** ve en la comanda «SIN palta» y «+ Queso ×2» en la línea correspondiente. Los «Agregados sueltos» siguen existiendo para extras de todo el pedido.
+- Al anular un pedido se repone solo lo que se había descontado (lo quitado nunca se repone).
+
+Requiere `python manage.py migrate` (migración `0006_personalizar_lineas`).
+
 ## Si algo falla
 
 | Problema | Solución |

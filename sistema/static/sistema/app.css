@@ -162,3 +162,19 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .grafico .barras{width:100%;height:auto;max-height:380px}
 .barras .eje,.barras .valor{fill:var(--tinta);font:600 15px system-ui,sans-serif}
 .grafico .vacio{width:100%;margin:0}
+
+
+/* Personalizar una línea del pedido: quitar ingredientes y sumar agregados */
+.lineas li.linea{display:block}
+.fila-linea{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center}
+.mods{margin:4px 0 2px;font-size:.9rem;font-weight:600;color:var(--rojo)}
+.lineas li.linea>.btn.chico{margin-top:6px}
+.editor{margin-top:8px;padding:10px 12px;border:2px solid var(--tinta);border-radius:var(--radio);background:var(--fondo);display:grid;gap:10px}
+.editor .grupo{border:0;padding:0;margin:0;display:grid;gap:6px}
+.editor legend{font:700 .95rem var(--ticket);padding:0;margin-bottom:2px}
+.check{display:flex;align-items:center;gap:8px;font-weight:600;min-height:40px;cursor:pointer}
+.check input{width:24px;height:24px;min-height:0;flex:0 0 auto}
+.fila-agregado{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:600}
+/* Cocina: lo que se quita y lo que se agrega, bien visible */
+.ticket .sin{display:block;color:var(--rojo);font-weight:800;font-size:1.15rem;text-transform:uppercase}
+.ticket .mas{display:block;color:var(--verde);font-weight:700;font-size:1.05rem}
