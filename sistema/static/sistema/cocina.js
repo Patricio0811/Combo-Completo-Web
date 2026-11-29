@@ -32,6 +32,17 @@
       li.append(el("span", "linea-prod", `${i.c} × ${i.n}`));
       if (i.sin && i.sin.length) li.append(el("span", "sin", "SIN " + i.sin.join(", ")));   // ingredientes que se quitan
       (i.ag || []).forEach((a) => li.append(el("span", "mas", `+ ${a.n}${a.c > 1 ? ` ×${a.c}` : ""}`)));   // agregados del producto
+      (i.comp || []).forEach((p) => {   // combos: cada componente (Completo 1, Completo 2…) con lo suyo, por separado
+        const sub = el("div", "componente-cocina");
+        sub.append(el("span", "comp-nombre", `${p.g} ${p.pos}: ${p.n}`));
+        if (p.sin.length) sub.append(el("span", "sin", "SIN " + p.sin.join(", ")));
+        p.ag.forEach((a) => sub.append(el("span", "mas", `+ ${a.n}${a.c > 1 ? ` ×${a.c}` : ""}`)));
+        if (abierta) {
+          if (p.d) sub.append(el("p", "ayuda", p.d));
+          if (p.ins.length) sub.append(el("p", "insumos", "Insumos: " + p.ins.map((x) => `${x.n} ${x.c} ${x.u}`).join(" · ")));
+        }
+        li.append(sub);
+      });
       if (abierta) {   // vista ampliada: de qué está hecho cada producto
         const det = el("div", "detalle-prod");
         det.append(el("p", "", i.d ? i.d : "Sin detalle cargado para este producto."));

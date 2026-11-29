@@ -178,3 +178,26 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 /* Cocina: lo que se quita y lo que se agrega, bien visible */
 .ticket .sin{display:block;color:var(--rojo);font-weight:800;font-size:1.15rem;text-transform:uppercase}
 .ticket .mas{display:block;color:var(--verde);font-weight:700;font-size:1.05rem}
+
+
+/* Combos: componentes (admin) */
+.componente{border:2px solid var(--linea);border-radius:var(--radio);padding:12px;margin-bottom:12px;display:grid;gap:10px}
+.fila-comp{display:grid;grid-template-columns:2fr 1fr;gap:10px}
+.componente ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px}
+.componente ul label{display:flex;align-items:center;gap:8px;font-weight:600}
+.componente ul input{width:22px;height:22px;min-height:0}
+.etq.combo{background:var(--mostaza);color:#1a211d}
+
+/* Combos: cada componente se edita por separado */
+.mods.neutro{color:var(--suave);font-weight:400}
+.slot{border:2px solid var(--linea);border-radius:var(--radio);padding:8px 10px;background:var(--papel);display:grid;gap:8px}
+.slot.abierto{border-color:var(--tinta)}
+.slot-cab{display:grid;grid-template-columns:auto 1fr auto;gap:8px 12px;align-items:center}
+.slot-res{font-size:.92rem;color:var(--suave)} .slot-res.cambiado{color:var(--rojo);font-weight:700}
+.slot-cuerpo{display:grid;gap:10px;padding-top:6px;border-top:1px dashed var(--linea)}
+@media (max-width:520px){.slot-cab{grid-template-columns:1fr auto}.slot-res{grid-column:1/-1;order:3}}
+
+
+/* Cocina: componentes de un combo */
+.ticket .componente-cocina{margin:4px 0 6px 14px;padding-left:10px;border-left:4px solid var(--mostaza);display:grid;gap:1px}
+.ticket .comp-nombre{font-weight:700;font-size:1.1rem}

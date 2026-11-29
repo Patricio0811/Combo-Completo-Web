@@ -3,7 +3,7 @@
   const agregados = JSON.parse(document.getElementById("datos-agregados").textContent);
   const $ = (id) => document.getElementById(id);
   const clp = (n) => "$" + Math.round(n).toLocaleString("es-CL");
-  const lineas = [];         // {id, producto, cantidad, sin:Set<insumo>, ags:Map<agregado, cantidad por unidad>}
+  const lineas = [];         // {id, producto, cantidad, sin:Set, ags:Map, slots:[...]|null, slotAbierto}
   const sueltos = new Map(); // agregados sueltos de todo el pedido: id -> cantidad
   let abierta = null;        // línea con el editor «Personalizar» abierto
   let foco = null;           // control a re-enfocar después de redibujar
@@ -16,12 +16,34 @@
   const prod = (id) => productos.find((x) => x.id === id);
   const agr = (id) => agregados.find((x) => x.id === id);
   const el = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto !== undefined) e.textContent = texto; return e; };
-  const conAgregados = (l) => [...l.ags].filter(([, c]) => c > 0);
-  const sinCambios = (l) => l.sin.size === 0 && conAgregados(l).length === 0;
-  const firma = (l) => [l.producto, [...l.sin].sort((a, b) => a - b).join(","), conAgregados(l).sort((a, b) => a[0] - b[0]).map(([a, c]) => `${a}x${c}`).join(",")].join("|");
-  const precioUnidad = (l) => prod(l.producto).precio + conAgregados(l).reduce((s, [a, c]) => s + agr(a).precio * c, 0);
 
-  // Une líneas idénticas (mismo producto, mismos ingredientes quitados y mismos agregados).
+  // ---- datos de una línea. Un combo (por ejemplo «Combo 2») trae «slots»: un componente por cada completo,
+  //      cada uno con su producto, sus ingredientes quitados y sus agregados, independientes de los demás.
+  const conAgregados = (x) => [...x.ags].filter(([, c]) => c > 0);
+  const claveSlot = (s) => `${s.grupo}.${s.posicion}`;
+  const grupoDe = (l, s) => prod(l.producto).componentes.find((g) => g.id === s.grupo);
+  const opcionDe = (l, s) => grupoDe(l, s).opciones.find((o) => o.id === s.producto);
+  const slotSinCambios = (l, s) => s.sin.size === 0 && conAgregados(s).length === 0 && s.producto === grupoDe(l, s).opciones[0].id;
+  const sinCambios = (l) => l.sin.size === 0 && conAgregados(l).length === 0 && (!l.slots || l.slots.every((s) => slotSinCambios(l, s)));
+  const firmaSin = (x) => [...x.sin].sort((a, b) => a - b).join(",");
+  const firmaAg = (x) => conAgregados(x).sort((a, b) => a[0] - b[0]).map(([a, c]) => `${a}x${c}`).join(",");
+  const firma = (l) => [l.producto, firmaSin(l), firmaAg(l), (l.slots || []).map((s) => `${claveSlot(s)}:${s.producto}:${firmaSin(s)}:${firmaAg(s)}`).join(";")].join("|");
+  const precioAg = (x) => conAgregados(x).reduce((t, [a, c]) => t + agr(a).precio * c, 0);
+  const precioUnidad = (l) => prod(l.producto).precio + precioAg(l) + (l.slots || []).reduce((t, s) => t + precioAg(s), 0);
+  const sePuedePedir = (p) => (p.componentes || []).every((g) => g.opciones.length > 0);
+
+  function slotsPorDefecto(p) {
+    const slots = [];
+    (p.componentes || []).forEach((g) => {
+      for (let n = 1; n <= g.cantidad; n++) slots.push({ grupo: g.id, posicion: n, producto: g.opciones[0].id, sin: new Set(), ags: new Map() });
+    });
+    return slots.length ? slots : null;
+  }
+  const nuevaLinea = (pid) => ({ id: siguiente++, producto: pid, cantidad: 1, sin: new Set(), ags: new Map(), slots: slotsPorDefecto(prod(pid)), slotAbierto: null });
+  const clonar = (l) => ({ id: siguiente++, producto: l.producto, cantidad: 1, sin: new Set(l.sin), ags: new Map(l.ags),
+    slots: l.slots ? l.slots.map((s) => ({ ...s, sin: new Set(s.sin), ags: new Map(s.ags) })) : null, slotAbierto: null });
+
+  // Une líneas idénticas (mismo producto, mismos componentes, mismos ingredientes quitados y mismos agregados).
   function fusionar() {
     for (let i = 0; i < lineas.length; i++) {
       for (let j = lineas.length - 1; j > i; j--) {
@@ -34,7 +56,7 @@
     tocar();
     const igual = lineas.find((l) => l.producto === id && sinCambios(l) && l.id !== abierta);
     if (igual) igual.cantidad = Math.min(99, igual.cantidad + 1);
-    else lineas.push({ id: siguiente++, producto: id, cantidad: 1, sin: new Set(), ags: new Map() });
+    else lineas.push(nuevaLinea(id));
     pintar();
   }
 
@@ -43,7 +65,8 @@
     opciones.forEach((opcion) => {
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn producto";
-      b.append(el("span", "", opcion.nombre), el("small", "", clp(opcion.precio)));
+      b.append(el("span", "", opcion.nombre), el("small", "", opcion.componentes && opcion.componentes.length ? `${clp(opcion.precio)} · combo` : clp(opcion.precio)));
+      if (opcion.componentes && !sePuedePedir(opcion)) { b.disabled = true; b.title = "Este combo no tiene productos disponibles. Avisa al administrador."; }
       b.addEventListener("click", () => alTocar(opcion.id));
       grilla.append(b);
     });
@@ -51,48 +74,97 @@
   dibujarOpciones("productos", productos, agregarProducto);
   dibujarOpciones("agregados", agregados, (id) => { tocar(); sueltos.set(id, Math.min(99, (sueltos.get(id) || 0) + 1)); pintar(); });
 
-  // ---- personalizar una línea: quitar ingredientes y sumar agregados SOLO a ese producto ----
+  // ---- personalizar una línea: quitar ingredientes y sumar agregados SOLO a ese producto (o a cada componente del combo) ----
   function personalizar(l) {
     if (abierta === l.id) { abierta = null; fusionar(); pintar(); return; }
     abierta = null; fusionar();
     if (!lineas.includes(l)) { pintar(); return; }
-    if (l.cantidad > 1) {   // se separa 1 unidad para personalizar solo esa (los demás siguen iguales)
+    let objetivo = l;
+    if (l.cantidad > 1) {   // se separa 1 unidad para personalizar solo esa (las demás siguen iguales)
       l.cantidad -= 1;
-      const nueva = { id: siguiente++, producto: l.producto, cantidad: 1, sin: new Set(), ags: new Map() };
-      lineas.splice(lineas.indexOf(l) + 1, 0, nueva); abierta = nueva.id;
-    } else abierta = l.id;
+      objetivo = clonar(l);
+      lineas.splice(lineas.indexOf(l) + 1, 0, objetivo);
+    }
+    abierta = objetivo.id;
+    objetivo.slotAbierto = objetivo.slots ? claveSlot(objetivo.slots[0]) : null;
     pintar();
   }
 
+  // Controles reutilizables: casillas «Sin …» y contadores de agregados, para una línea o para un componente.
+  function controlesQuitar(padre, ingredientes, x, pref) {
+    if (!ingredientes.length) { padre.append(el("p", "ayuda", "Este producto no tiene ingredientes en su receta: no hay nada que quitar.")); return; }
+    padre.append(el("p", "ayuda", "Lo que quites no se descuenta del inventario en este pedido."));
+    ingredientes.forEach((ing) => {
+      const lab = el("label", "check"), cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = x.sin.has(ing.id); cb.dataset.foco = `${pref}sin${ing.id}`;
+      cb.addEventListener("change", () => { cb.checked ? x.sin.add(ing.id) : x.sin.delete(ing.id); foco = cb.dataset.foco; pintar(); });
+      lab.append(cb, document.createTextNode(` Sin ${ing.nombre}`)); padre.append(lab);
+    });
+  }
+  function controlesAgregados(padre, x, pref) {
+    agregados.forEach((a) => {
+      const fila = el("div", "fila-agregado"), n = x.ags.get(a.id) || 0;
+      fila.append(el("span", "", `${a.nombre} (${clp(a.precio)})`));
+      const ctl = el("span", "ctl");
+      const menos = btn("−", `Quitar ${a.nombre}`, () => { const v = (x.ags.get(a.id) || 0) - 1; v > 0 ? x.ags.set(a.id, v) : x.ags.delete(a.id); foco = `${pref}ag${a.id}m`; pintar(); });
+      menos.dataset.foco = `${pref}ag${a.id}m`; menos.disabled = n === 0;
+      const mas = btn("+", `Agregar ${a.nombre}`, () => { x.ags.set(a.id, Math.min(20, (x.ags.get(a.id) || 0) + 1)); foco = `${pref}ag${a.id}p`; pintar(); });
+      mas.dataset.foco = `${pref}ag${a.id}p`; mas.disabled = n >= 20;
+      ctl.append(menos, el("b", "", String(n)), mas); fila.append(ctl); padre.append(fila);
+    });
+  }
+
+  const nombresSin = (ings, x) => [...x.sin].map((id) => ings.find((i) => i.id === id)?.nombre).filter(Boolean);
+  function modsTexto(ings, x) {
+    const partes = [];
+    if (x.sin.size) partes.push("Sin " + nombresSin(ings, x).join(", "));
+    conAgregados(x).forEach(([a, c]) => partes.push(`+ ${agr(a).nombre}${c > 1 ? ` ×${c}` : ""}`));
+    return partes.join(" · ");
+  }
+  const resumenSlot = (l, s) => { const o = opcionDe(l, s), m = modsTexto(o.ingredientes, s); return m ? `${o.nombre} · ${m}` : o.nombre; };
+
+  // Un componente del combo («Completo 2 de 2»): se edita por separado de los demás.
+  function tarjetaSlot(l, s) {
+    const g = grupoDe(l, s), o = opcionDe(l, s), clave = claveSlot(s), abierto = l.slotAbierto === clave;
+    const t = el("div", "slot" + (abierto ? " abierto" : ""));
+    const cab = el("div", "slot-cab");
+    cab.append(el("strong", "", `${g.nombre} ${s.posicion} de ${g.cantidad}`), el("span", "slot-res" + (slotSinCambios(l, s) ? "" : " cambiado"), resumenSlot(l, s)));
+    const b = el("button", "btn chico", abierto ? "Cerrar" : "Editar");
+    b.type = "button"; b.setAttribute("aria-expanded", String(abierto)); b.dataset.foco = `slot${clave}`;
+    b.setAttribute("aria-label", `${abierto ? "Cerrar" : "Editar"} ${g.nombre} ${s.posicion} de ${g.cantidad}`);
+    b.addEventListener("click", () => { l.slotAbierto = abierto ? null : clave; foco = `slot${clave}`; pintar(); });
+    cab.append(b); t.append(cab);
+    if (abierto) {
+      const cuerpo = el("div", "slot-cuerpo");
+      if (g.opciones.length > 1) {
+        const lab = el("label", "", `${g.nombre} ${s.posicion}: producto`), sel = document.createElement("select");
+        sel.dataset.foco = `prod${clave}`;
+        g.opciones.forEach((op) => { const opt = document.createElement("option"); opt.value = op.id; opt.textContent = op.nombre; if (op.id === s.producto) opt.selected = true; sel.append(opt); });
+        sel.addEventListener("change", () => { s.producto = Number(sel.value); s.sin.clear(); foco = sel.dataset.foco; pintar(); });   // otro producto = otros ingredientes
+        lab.append(sel); cuerpo.append(lab);
+      }
+      const q = el("fieldset", "grupo"); q.append(el("legend", "", "Quitar ingredientes")); controlesQuitar(q, o.ingredientes, s, `s${clave}`); cuerpo.append(q);
+      if (agregados.length) { const a = el("fieldset", "grupo"); a.append(el("legend", "", `Agregados para ${g.nombre} ${s.posicion}`)); controlesAgregados(a, s, `s${clave}`); cuerpo.append(a); }
+      t.append(cuerpo);
+    }
+    return t;
+  }
+
   function editor(l) {
-    const p = prod(l.producto);
-    const caja = el("div", "editor");
-    const quitar = el("fieldset", "grupo");
-    quitar.append(el("legend", "", "Quitar ingredientes"));
-    if (p.ingredientes.length) {
-      quitar.append(el("p", "ayuda", "Lo que quites no se descuenta del inventario en este pedido."));
-      p.ingredientes.forEach((ing) => {
-        const lab = el("label", "check"), cb = document.createElement("input");
-        cb.type = "checkbox"; cb.checked = l.sin.has(ing.id); cb.dataset.foco = `sin${ing.id}`;
-        cb.addEventListener("change", () => { cb.checked ? l.sin.add(ing.id) : l.sin.delete(ing.id); foco = cb.dataset.foco; pintar(); });
-        lab.append(cb, document.createTextNode(` Sin ${ing.nombre}`)); quitar.append(lab);
-      });
-    } else quitar.append(el("p", "ayuda", "Este producto no tiene ingredientes en su receta: no hay nada que quitar."));
-    caja.append(quitar);
+    const p = prod(l.producto), caja = el("div", "editor");
+    if (l.slots) {
+      caja.append(el("p", "ayuda", "Cada componente se edita por separado: elige el producto, quita ingredientes o agrega extras solo a ese."));
+      l.slots.forEach((s) => caja.append(tarjetaSlot(l, s)));
+    }
+    if (!l.slots || p.ingredientes.length) {
+      const quitar = el("fieldset", "grupo");
+      quitar.append(el("legend", "", l.slots ? "Quitar del combo (no de un componente)" : "Quitar ingredientes"));
+      controlesQuitar(quitar, p.ingredientes, l, "l"); caja.append(quitar);
+    }
     if (agregados.length) {
       const sumar = el("fieldset", "grupo");
-      sumar.append(el("legend", "", "Agregados para este producto"));
-      agregados.forEach((a) => {
-        const fila = el("div", "fila-agregado"), n = l.ags.get(a.id) || 0;
-        fila.append(el("span", "", `${a.nombre} (${clp(a.precio)})`));
-        const ctl = el("span", "ctl");
-        const menos = btn("−", `Quitar ${a.nombre}`, () => { const v = (l.ags.get(a.id) || 0) - 1; v > 0 ? l.ags.set(a.id, v) : l.ags.delete(a.id); foco = `ag${a.id}m`; pintar(); });
-        menos.dataset.foco = `ag${a.id}m`; menos.disabled = n === 0;
-        const mas = btn("+", `Agregar ${a.nombre}`, () => { l.ags.set(a.id, Math.min(20, (l.ags.get(a.id) || 0) + 1)); foco = `ag${a.id}p`; pintar(); });
-        mas.dataset.foco = `ag${a.id}p`; mas.disabled = n >= 20;
-        ctl.append(menos, el("b", "", String(n)), mas); fila.append(ctl); sumar.append(fila);
-      });
-      caja.append(sumar);
+      sumar.append(el("legend", "", l.slots ? "Agregados para todo el combo" : "Agregados para este producto"));
+      controlesAgregados(sumar, l, "l"); caja.append(sumar);
     }
     const listo = el("button", "btn chico primario", "Listo"); listo.type = "button";
     listo.addEventListener("click", () => { abierta = null; fusionar(); pintar(); });
@@ -101,11 +173,11 @@
   }
 
   // ---- comanda ----
-  function resumen(l) {
-    const partes = [];
-    if (l.sin.size) partes.push("Sin " + [...l.sin].map((id) => prod(l.producto).ingredientes.find((i) => i.id === id)?.nombre).filter(Boolean).join(", "));
-    conAgregados(l).forEach(([a, c]) => partes.push(`+ ${agr(a).nombre}${c > 1 ? ` ×${c}` : ""}`));
-    return partes.join(" · ");
+  function resumen(l) {   // líneas de texto que se ven bajo el producto
+    const salida = [], propio = modsTexto(prod(l.producto).ingredientes, l);
+    if (propio) salida.push({ texto: propio, cambiado: true });
+    (l.slots || []).forEach((s) => salida.push({ texto: `${grupoDe(l, s).nombre} ${s.posicion}: ${resumenSlot(l, s)}`, cambiado: !slotSinCambios(l, s) }));
+    return salida;
   }
   function pintar() {
     const ul = $("lineas"); ul.replaceChildren();
@@ -122,8 +194,7 @@
         Object.assign(btn("+", `Agregar uno de ${nombre}`, () => { l.cantidad = Math.min(99, l.cantidad + 1); pintar(); }), { disabled: l.cantidad >= 99 }));
       fila.append(el("span", "", nombre), ctl, el("span", "num", clp(subtotal)));
       li.append(fila);
-      const r = resumen(l);
-      if (r) li.append(el("div", "mods", r));
+      resumen(l).forEach((r) => li.append(el("div", "mods" + (r.cambiado ? "" : " neutro"), r.texto)));
       const p = el("button", "btn chico", abierta === l.id ? "Cerrar" : "Personalizar");
       p.type = "button"; p.setAttribute("aria-expanded", String(abierta === l.id));
       p.setAttribute("aria-label", `${abierta === l.id ? "Cerrar" : "Personalizar"} ${nombre}: quitar ingredientes o sumar agregados`);
@@ -189,7 +260,9 @@
         body: JSON.stringify({
           canal: c, datos, observaciones: $("f-obs").value,
           items: lineas.map((l) => ({ producto: l.producto, cantidad: l.cantidad, sin: [...l.sin],
-            agregados: conAgregados(l).map(([agregado, cantidad]) => ({ agregado, cantidad })) })),
+            agregados: conAgregados(l).map(([agregado, cantidad]) => ({ agregado, cantidad })),
+            ...(l.slots ? { componentes: l.slots.map((s) => ({ grupo: s.grupo, posicion: s.posicion, producto: s.producto, sin: [...s.sin],
+              agregados: conAgregados(s).map(([agregado, cantidad]) => ({ agregado, cantidad })) })) } : {}) })),
           agregados: [...sueltos].map(([agregado, cantidad]) => ({ agregado, cantidad })),
         }) });
       const d = await r.json();

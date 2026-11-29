@@ -41,9 +41,20 @@ def inicio(request):
 # ---------- Garzón (HU01) ----------
 @rol_requerido("garzon")
 def garzon(request):
-    productos = [{"id": p.pk, "nombre": p.nombre, "precio": int(p.precio),
-                  "ingredientes": [{"id": r.insumo_id, "nombre": r.insumo.nombre} for r in p.recetas.all()]}
-                 for p in Producto.objects.filter(activo=True).prefetch_related("recetas__insumo")]
+    def _ingredientes(prod):
+        return [{"id": r.insumo_id, "nombre": r.insumo.nombre} for r in prod.recetas.all()]
+
+    def _componentes(prod):
+        """Combos: grupos («2 × Completo») con los productos que se pueden elegir y sus ingredientes."""
+        return [{"id": g.pk, "nombre": g.nombre, "cantidad": g.cantidad,
+                 "opciones": [{"id": o.pk, "nombre": o.nombre, "ingredientes": _ingredientes(o)}
+                              for o in g.opciones.all() if o.activo]}
+                for g in prod.componentes.all()]
+
+    productos = [{"id": p.pk, "nombre": p.nombre, "precio": int(p.precio), "ingredientes": _ingredientes(p),
+                  "componentes": _componentes(p)}
+                 for p in Producto.objects.filter(activo=True).prefetch_related(
+                     "recetas__insumo", "componentes__opciones__recetas__insumo")]
     agregados = [{"id": a.pk, "nombre": a.nombre, "precio": int(a.precio)}
                  for a in Agregado.objects.filter(activo=True)]
     return render(request, "sistema/garzon.html", {"productos": productos, "agregados": agregados})
@@ -92,13 +103,26 @@ def _cantidad(x):
     return format(x.normalize(), "f")
 
 
+def _componente_comanda(c, cantidad_linea):
+    """Un componente de un combo (por ejemplo «Completo 2»): qué producto es, qué se le quita y qué se le agrega."""
+    quitados = {i.pk: i.nombre for i in c.sin_insumos.all()}
+    return {
+        "g": c.nombre_grupo, "pos": c.posicion, "n": c.producto.nombre, "d": c.producto.detalle,
+        "sin": sorted(quitados.values()),
+        "ag": [{"n": a.agregado.nombre, "c": a.cantidad} for a in c.agregados_componente.all()],
+        "ins": [{"n": r.insumo.nombre, "c": _cantidad(r.cantidad_por_unidad * cantidad_linea), "u": r.insumo.unidad}
+                for r in c.producto.recetas.all() if r.insumo_id not in quitados],
+    }
+
+
 def _item_comanda(d):
     """Producto de la comanda con su detalle y los insumos que consume (para la vista ampliada de cocina)."""
     quitados = {i.pk: i.nombre for i in d.sin_insumos.all()}
     return {
         "n": d.producto.nombre, "c": d.cantidad, "d": d.producto.detalle,
         "sin": sorted(quitados.values()),                                    # «SIN palta»: lo ve la cocina
-        "ag": [{"n": a.agregado.nombre, "c": a.cantidad} for a in d.agregados_linea.all()],
+        "ag": [{"n": a.agregado.nombre, "c": a.cantidad} for a in d.agregados_linea.all() if a.componente_id is None],
+        "comp": [_componente_comanda(c, d.cantidad) for c in d.componentes.all()],
         "ins": [{"n": r.insumo.nombre, "c": _cantidad(r.cantidad_por_unidad * d.cantidad), "u": r.insumo.unidad}
                 for r in d.producto.recetas.all() if r.insumo_id not in quitados],   # solo lo que realmente se usa
     }
@@ -122,6 +146,9 @@ def api_comandas(request):
                                 "pedido__pedidodomicilio__cliente")
                 .prefetch_related("pedido__detalles__producto__recetas__insumo", "pedido__detalles__sin_insumos",
                                   "pedido__detalles__agregados_linea__agregado",
+                                  "pedido__detalles__componentes__producto__recetas__insumo",
+                                  "pedido__detalles__componentes__sin_insumos",
+                                  "pedido__detalles__componentes__agregados_componente__agregado",
                                   "pedido__agregados__agregado__recetas__insumo").order_by("hora_llegada"))
     ahora = timezone.now()
     data = []

@@ -3,7 +3,7 @@ import re
 from django import forms
 from django.core.exceptions import ValidationError
 
-from .models import Insumo, Producto, Receta
+from .models import ComponenteCombo, Insumo, Producto, Receta
 
 _ENTERO = re.compile(r"^\d{1,9}$")
 _DECIMAL = re.compile(r"^\d{1,9}([.,]\d{1,2})?$")
@@ -136,3 +136,59 @@ class BaseRecetaFormSet(forms.BaseInlineFormSet):
 
 RecetaFormSet = forms.inlineformset_factory(
     Producto, Receta, form=RecetaForm, formset=BaseRecetaFormSet, extra=3, can_delete=True)
+
+
+class OpcionesProducto(forms.ModelMultipleChoiceField):
+    def label_from_instance(self, obj):
+        return obj.nombre + ("" if obj.activo else " (inactivo)")
+
+
+class ComponenteComboForm(forms.ModelForm):
+    """Un componente del combo: «2 × Completo», con los productos que se pueden elegir en cada unidad."""
+    cantidad = forms.CharField(label="Cuántos lleva", initial="1",
+                               widget=_entrada("entero", maxlength="2", placeholder="Ej: 2"))
+    opciones = OpcionesProducto(queryset=Producto.objects.none(), label="Productos que se pueden elegir",
+                                widget=forms.CheckboxSelectMultiple, required=True)
+
+    class Meta:
+        model = ComponenteCombo
+        fields = ("nombre", "cantidad", "opciones")
+        labels = {"nombre": "Nombre del componente"}
+
+    def clean_cantidad(self):
+        texto = str(self.cleaned_data["cantidad"]).strip()
+        if not re.match(r"^\d{1,2}$", texto) or not 1 <= int(texto) <= 20:
+            raise ValidationError("Escribe un número entero entre 1 y 20, sin letras ni símbolos.")
+        return int(texto)
+
+
+class BaseComponenteFormSet(forms.BaseInlineFormSet):
+    MAX_COMPONENTES = 20      # unidades editables por separado dentro de un mismo combo
+
+    def add_fields(self, form, index):
+        super().add_fields(form, index)
+        combos_o_propio = Producto.objects.filter(componentes__isnull=False)
+        if self.instance.pk:
+            combos_o_propio = combos_o_propio | Producto.objects.filter(pk=self.instance.pk)
+        # un combo no puede llevar otros combos (ni a sí mismo) como opción
+        form.fields["opciones"].queryset = Producto.objects.exclude(pk__in=combos_o_propio.values("pk")).distinct()
+
+    def clean(self):
+        super().clean()
+        total, hay = 0, False
+        for form in self.forms:
+            if not hasattr(form, "cleaned_data") or not form.cleaned_data or form.cleaned_data.get("DELETE"):
+                continue
+            if form.cleaned_data.get("opciones") is None:
+                continue
+            hay = True
+            total += form.cleaned_data.get("cantidad") or 0
+        if total > self.MAX_COMPONENTES:
+            raise ValidationError(f"Un combo puede llevar como máximo {self.MAX_COMPONENTES} componentes en total.")
+        if hay and self.instance.pk and ComponenteCombo.opciones.through.objects.filter(producto_id=self.instance.pk).exists():
+            raise ValidationError("Este producto es opción de otro combo, así que no puede ser a la vez un combo. "
+                                  "Quítalo primero de ese combo.")
+
+
+ComponenteComboFormSet = forms.inlineformset_factory(
+    Producto, ComponenteCombo, form=ComponenteComboForm, formset=BaseComponenteFormSet, extra=1, can_delete=True)

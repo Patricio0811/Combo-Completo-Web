@@ -7,9 +7,9 @@ from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
-from .forms import InsumoForm, ProductoForm, RecetaFormSet
+from .forms import InsumoForm, ProductoForm, RecetaFormSet, ComponenteComboFormSet
 from .forms_agregados import AgregadoForm, RecetaAgregadoFormSet
-from .models import Agregado, Insumo, Producto
+from .models import ComponenteCombo, Agregado, Insumo, Producto
 from .services import auditar
 
 
@@ -68,7 +68,7 @@ class ProductoLista(SoloAdminMixin, ListView):
 
     def get_queryset(self):
         return (Producto.objects.annotate(n_insumos=Count("recetas"))
-                .prefetch_related("recetas__insumo").order_by("-activo", "nombre"))
+                .prefetch_related("recetas__insumo", "componentes__opciones").order_by("-activo", "nombre"))
 
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
@@ -87,20 +87,34 @@ class _ProductoGuardar(_Crud):
         return RecetaFormSet(data, instance=instance if instance is not None else getattr(self, "object", None),
                              prefix="recetas")
 
+    def _componentes(self, data=None, instance=None):
+        return ComponenteComboFormSet(data, instance=instance if instance is not None else getattr(self, "object", None),
+                                      prefix="componentes")
+
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
+        enviado = self.request.POST if self.request.method == "POST" else None
         if "recetas" not in kw:
-            ctx["recetas"] = self._recetas(self.request.POST if self.request.method == "POST" else None)
+            ctx["recetas"] = self._recetas(enviado)
+        if "componentes" not in kw:
+            ctx["componentes"] = self._componentes(enviado)
         return ctx
 
     def form_valid(self, form):
         recetas = self._recetas(self.request.POST, instance=form.instance)
-        if not recetas.is_valid():
-            return self.render_to_response(self.get_context_data(form=form, recetas=recetas))
+        # Si el formulario no trae datos de componentes (clientes antiguos), los del producto no se tocan.
+        componentes = (self._componentes(self.request.POST, instance=form.instance)
+                       if "componentes-TOTAL_FORMS" in self.request.POST else None)
+        if not (recetas.is_valid() & (componentes.is_valid() if componentes is not None else True)):
+            return self.render_to_response(self.get_context_data(
+                form=form, recetas=recetas, componentes=componentes if componentes is not None else self._componentes()))
         with transaction.atomic():
             self.object = form.save()
             recetas.instance = self.object
             recetas.save()
+            if componentes is not None:
+                componentes.instance = self.object
+                componentes.save()
         messages.success(self.request, f"Producto guardado: {self.object}.")
         return redirect(self.success_url)
 
@@ -115,6 +129,14 @@ class ProductoEditar(_ProductoGuardar, UpdateView):
 
 class ProductoEliminar(_Borrar):
     model, etiqueta, success_url = Producto, "Producto", reverse_lazy("productos")
+
+    def form_valid(self, form):
+        combos = list(ComponenteCombo.objects.filter(opciones=self.object).values_list("combo__nombre", flat=True).distinct())
+        if combos:
+            messages.error(self.request, f"No se puede eliminar «{self.object}»: es una opción del combo "
+                                         f"{', '.join(f'«{c}»' for c in combos)}. Quítalo primero de ese combo.")
+            return redirect(self.success_url)
+        return super().form_valid(form)
 
 
 # ---- Agregados ----

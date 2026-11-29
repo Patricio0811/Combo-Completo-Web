@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 
-from sistema.models import Agregado, Insumo, Producto, Receta, RecetaAgregado, Usuario
+from sistema.models import ComponenteCombo, Agregado, Insumo, Producto, Receta, RecetaAgregado, Usuario
 
 USUARIOS = [("cocina", "Cocina de prueba"), ("admin", "Administrador de prueba")]
 INSUMOS = {"Pan de completo": ("un", 100, 20), "Vienesa": ("un", 100, 20), "Palta": ("kg", 8, 2),
@@ -46,6 +46,11 @@ class Command(BaseCommand):
             for ins, cant in receta.items():
                 Receta.objects.get_or_create(producto=prod, insumo=insumos[ins],
                                              defaults={"cantidad_por_unidad": Decimal(str(cant))})
+        # Combo de ejemplo: 2 completos a elección; cada uno se personaliza por separado al tomar el pedido.
+        combo, _ = Producto.objects.get_or_create(nombre="Combo 2", defaults={
+            "precio": 5500, "detalle": "2 completos a elección (italiano o as)."})
+        grupo, _ = ComponenteCombo.objects.get_or_create(combo=combo, nombre="Completo", defaults={"cantidad": 2})
+        grupo.opciones.set(Producto.objects.filter(nombre__in=("Completo italiano", "Completo as")))
         for nombre, (precio, receta) in AGREGADOS.items():
             extra, _ = Agregado.objects.get_or_create(nombre=nombre, defaults={"precio": precio})
             for ins, cant in receta.items():

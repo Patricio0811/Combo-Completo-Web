@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import Sum
 
 from .models import (
+    DetalleComponente,
     Agregado, AlertaStock, CierreCaja, Cliente, Comanda, DetalleAgregado, DetallePedido, Insumo,
     MovimientoInventario, Pago, Pedido, PedidoDomicilio, PedidoLocal,
     PedidoRetiro, Producto, Receta, RecetaAgregado, RegistroAuditoria,
@@ -68,6 +69,75 @@ def _leer_agregados(agregados):
     return list(pedidos.items())
 
 
+def _id_valido(valor, mensaje):
+    texto = str(valor).strip()
+    if not _ENTERO.match(texto):
+        raise ErrorNegocio(mensaje)
+    return int(texto)
+
+
+def _leer_ids(valor, mensaje):
+    valor = valor or []
+    if not isinstance(valor, (list, tuple)):
+        raise ErrorNegocio(mensaje)
+    return {_id_valido(x, mensaje) for x in valor}
+
+
+def _leer_componentes(lista):
+    """Componentes de un combo (por ejemplo Completo 1 y Completo 2), cada uno con su producto, lo que se le
+    quita («sin») y sus agregados, de forma independiente."""
+    if not lista:
+        return None
+    if not isinstance(lista, (list, tuple)):
+        raise ErrorNegocio("Datos de los componentes del combo no válidos.")
+    salida = []
+    for c in lista:
+        if not isinstance(c, dict):
+            raise ErrorNegocio("Datos de los componentes del combo no válidos.")
+        salida.append({
+            "grupo": _id_valido(c.get("grupo"), "Componente del combo no válido."),
+            "posicion": _id_valido(c.get("posicion"), "Componente del combo no válido."),
+            "producto": _id_valido(c.get("producto"), "Producto de un componente no válido."),
+            "sin": _leer_ids(c.get("sin"), "Hay un ingrediente no válido en el pedido."),
+            "agregados": _leer_agregados(c.get("agregados")),
+        })
+    return salida
+
+
+def _plan_componentes(prod, pedidos):
+    """Arma los componentes del combo. Los que el garzón no personalizó quedan con el primer producto disponible
+    y sin cambios. Devuelve la lista completa (Completo 1, Completo 2…) ya validada."""
+    grupos = list(prod.componentes.prefetch_related("opciones"))
+    if not grupos:
+        if pedidos:
+            raise ErrorNegocio(f"«{prod.nombre}» no es un combo: no tiene componentes que editar.")
+        return []
+    esperados = {(g.pk, p) for g in grupos for p in range(1, g.cantidad + 1)}
+    por_clave = {}
+    for c in pedidos or []:
+        clave = (c["grupo"], c["posicion"])
+        if clave not in esperados:
+            raise ErrorNegocio(f"«{prod.nombre}»: hay un componente que no existe en el combo.")
+        if clave in por_clave:
+            raise ErrorNegocio(f"«{prod.nombre}»: un componente viene repetido.")
+        por_clave[clave] = c
+    plan = []
+    for g in grupos:
+        disponibles = {o.pk: o for o in g.opciones.all() if o.activo}
+        if not disponibles:
+            raise ErrorNegocio(f"El combo «{prod.nombre}» no tiene productos disponibles para «{g.nombre}»: "
+                               "avisa al administrador.")
+        for pos in range(1, g.cantidad + 1):
+            c = por_clave.get((g.pk, pos)) or {"producto": next(iter(disponibles)), "sin": set(), "agregados": []}
+            producto = disponibles.get(c["producto"])
+            if producto is None:
+                raise ErrorNegocio(f"«{prod.nombre}»: ese producto no se puede elegir en «{g.nombre} {pos}».")
+            if not c["sin"] <= {r.insumo_id for r in producto.recetas.all()}:
+                raise ErrorNegocio(f"«{producto.nombre}» no lleva ese ingrediente: no se puede quitar.")
+            plan.append({"grupo": g, "posicion": pos, "producto": producto, "sin": c["sin"], "agregados": c["agregados"]})
+    return plan
+
+
 def _leer_items(items):
     """Cada línea trae producto y cantidad y, opcionalmente, «sin» (ingredientes que se quitan en esa línea)
     y «agregados» propios (cantidad por unidad), por ejemplo: un completo sin palta y con queso extra."""
@@ -87,7 +157,8 @@ def _leer_items(items):
             if not _ENTERO.match(texto):
                 raise ErrorNegocio("Hay un ingrediente no válido en el pedido.")
             quitar.add(int(texto))
-        lineas.append((int(i["producto"]), cantidad, quitar, _leer_agregados(i.get("agregados"))))
+        lineas.append((int(i["producto"]), cantidad, quitar, _leer_agregados(i.get("agregados")),
+                       _leer_componentes(i.get("componentes"))))
     return lineas
 
 
@@ -100,7 +171,8 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
     if not items:
         raise ErrorNegocio("El pedido no tiene productos.")
     agregados = _leer_agregados(agregados)
-    ids_agregados = {a for a, _ in agregados} | {a for _, _, _, propios in items for a, _ in propios}
+    ids_agregados = ({a for a, _ in agregados} | {a for _, _, _, propios, _ in items for a, _ in propios}
+                     | {a for _, _, _, _, comps in items for c in (comps or []) for a, _ in c["agregados"]})
     extras = Agregado.objects.in_bulk(ids_agregados)
     for aid in ids_agregados:
         extra = extras.get(aid)
@@ -125,8 +197,8 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
         cliente = Cliente.objects.create(nombre=nombre[:100], telefono=tel, direccion=dire)
         pedido = PedidoDomicilio.objects.create(cliente=cliente, costo_envio=envio, **base)
 
-    productos = Producto.objects.in_bulk([p for p, _, _, _ in items])
-    for pid, cant, quitar, propios in items:
+    productos = Producto.objects.in_bulk([p for p, _, _, _, _ in items])
+    for pid, cant, quitar, propios, comps in items:
         prod = productos.get(pid)
         if not prod or not prod.activo:
             raise ErrorNegocio("Hay un producto que no existe o está inactivo.")
@@ -140,6 +212,15 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
             extra = extras[aid]
             DetalleAgregado.objects.create(pedido=pedido, detalle=detalle, agregado=extra,
                                            cantidad=por_unidad * cant, precio_unitario=extra.precio)
+        for parte in _plan_componentes(prod, comps):     # combos: cada componente se guarda y se descuenta por separado
+            dc = DetalleComponente.objects.create(detalle=detalle, grupo=parte["grupo"], nombre_grupo=parte["grupo"].nombre,
+                                                  posicion=parte["posicion"], producto=parte["producto"])
+            if parte["sin"]:
+                dc.sin_insumos.set(parte["sin"])
+            for aid, por_unidad in parte["agregados"]:
+                extra = extras[aid]
+                DetalleAgregado.objects.create(pedido=pedido, detalle=detalle, componente=dc, agregado=extra,
+                                               cantidad=por_unidad * cant, precio_unitario=extra.precio)
     for aid, cantidad in agregados:
         extra = extras[aid]
         DetalleAgregado.objects.create(
@@ -156,7 +237,14 @@ def descontar_insumos(pedido_id):
     """Descuenta insumos de productos y agregados, sin permitir stock insuficiente."""
     pedido = Pedido.objects.get(pk=pedido_id)
     necesarios = {}
-    for detalle in pedido.detalles.select_related("producto").prefetch_related("sin_insumos"):
+    for detalle in pedido.detalles.select_related("producto").prefetch_related(
+            "sin_insumos", "componentes__producto", "componentes__sin_insumos"):
+        for comp in detalle.componentes.all():       # combos: la receta de cada componente, menos lo que se le quitó
+            sin_comp = {i.pk for i in comp.sin_insumos.all()}
+            for receta in Receta.objects.filter(producto=comp.producto):
+                if receta.insumo_id not in sin_comp:
+                    necesarios[receta.insumo_id] = (
+                        necesarios.get(receta.insumo_id, Decimal(0)) + receta.cantidad_por_unidad * detalle.cantidad)
         quitados = {i.pk for i in detalle.sin_insumos.all()}
         for receta in Receta.objects.filter(producto=detalle.producto):
             if receta.insumo_id in quitados:      # «sin palta»: ese insumo NO se descuenta del inventario
