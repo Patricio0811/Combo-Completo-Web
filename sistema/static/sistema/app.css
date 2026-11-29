@@ -183,9 +183,11 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 /* Combos: componentes (admin) */
 .componente{border:2px solid var(--linea);border-radius:var(--radio);padding:12px;margin-bottom:12px;display:grid;gap:10px}
 .fila-comp{display:grid;grid-template-columns:2fr 1fr;gap:10px}
-.componente ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px}
-.componente ul label{display:flex;align-items:center;gap:8px;font-weight:600}
-.componente ul input{width:22px;height:22px;min-height:0}
+/* Lista de casillas «Productos que se pueden elegir». Django 5 la dibuja con <div> (no con <ul>), así que se
+   apunta por el id del campo. Sin esto, la regla global label{display:grid} apilaba cada casilla ENCIMA de su nombre. */
+.componente [id$="-opciones"]{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}
+.componente [id$="-opciones"] label{display:flex;align-items:center;gap:10px;min-height:40px;font-weight:600;cursor:pointer}
+.componente [id$="-opciones"] input{flex:0 0 auto;width:22px;height:22px;min-width:0;min-height:0;margin:0}
 .etq.combo{background:var(--mostaza);color:#1a211d}
 
 /* Combos: cada componente se edita por separado */

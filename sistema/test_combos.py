@@ -298,3 +298,34 @@ class AdministracionDeCombosTests(CombosBase):
         form = self.client.get(reverse("producto_editar", args=[self.combo.pk])).content.decode()
         for esperado in ("Componentes del combo", "componentes-TOTAL_FORMS", "Productos que se pueden elegir", "mas-componentes"):
             self.assertIn(esperado, form)
+
+
+class CasillasDeOpcionesTests(CombosBase):
+    """La lista «Productos que se pueden elegir»: cada casilla debe estar emparejada con SU nombre y dibujarse a su lado
+    (antes se apilaba encima del nombre y parecía que cada casilla pertenecía al producto de arriba)."""
+
+    def _html(self, url):
+        self.client.force_login(self.admin)
+        return self.client.get(url).content.decode()
+
+    def test_cada_casilla_esta_dentro_de_la_etiqueta_de_su_producto(self):
+        import re
+        html = self._html(reverse("producto_editar", args=[self.combo.pk]))
+        bloque = re.search(r'<div id="id_componentes-0-opciones">(.*?)</div>\s*</div>\s*(?:<label|</div>)', html, re.S).group(1)
+        pares = re.findall(r'<label for="(?P<para>[^"]+)"><input type="checkbox" name="componentes-0-opciones" value="(?P<valor>\d+)" '
+                           r'id="(?P<id>[^"]+)"(?P<marcada> checked)?>\s*(?P<nombre>[^<]+?)</label>', bloque)
+        self.assertEqual(len(pares), Producto.objects.exclude(pk=self.combo.pk).count())
+        for para, valor, id_, marcada, nombre in pares:
+            self.assertEqual(para, id_)                                                      # la etiqueta apunta a su propia casilla
+            self.assertEqual(Producto.objects.get(pk=int(valor)).nombre, nombre.strip())     # y el valor es el de ese producto
+            self.assertEqual(bool(marcada), nombre.strip() in ("Completo", "Completo as"))   # marcada = es opción del combo
+
+    def test_el_css_pone_la_casilla_al_lado_del_nombre_y_alcanza_a_las_filas_nuevas(self):
+        from pathlib import Path
+        css = (Path(__file__).parent / "static" / "sistema" / "app.css").read_text()
+        self.assertIn('.componente [id$="-opciones"] label{display:flex;align-items:center', css)
+        self.assertNotIn(".componente ul label", css)            # Django 5 dibuja <div>, no <ul>: esa regla nunca se aplicaba
+        for url in (reverse("producto_crear"), reverse("producto_editar", args=[self.combo.pk])):
+            html = self._html(url)
+            self.assertIn('id="id_componentes-0-opciones"', html)            # fila real
+            self.assertIn('id="id_componentes-__prefix__-opciones"', html)   # plantilla de «+ Agregar componente»
