@@ -1,6 +1,7 @@
 (() => {
   const productos = JSON.parse(document.getElementById("datos-productos").textContent);
   const agregados = JSON.parse(document.getElementById("datos-agregados").textContent);
+  const insumos = JSON.parse(document.getElementById("datos-insumos").textContent);
   const $ = (id) => document.getElementById(id);
   const clp = (n) => "$" + Math.round(n).toLocaleString("es-CL");
   const lineas = [];         // {id, producto, cantidad, sin:Set, ags:Map, slots:[...]|null, slotAbierto}
@@ -20,14 +21,24 @@
   // ---- datos de una línea. Un combo (por ejemplo «Combo 2») trae «slots»: un componente por cada completo,
   //      cada uno con su producto, sus ingredientes quitados y sus agregados, independientes de los demás.
   const conAgregados = (x) => [...x.ags].filter(([, c]) => c > 0);
+  const extrasInsumo = (x) => x.insumosExtra || [];
+  const firmaInsumos = (x) => extrasInsumo(x).slice().sort((a, b) => Number(a.insumo) - Number(b.insumo))
+    .map((extra) => `${extra.insumo}x${Number(String(extra.cantidad).replace(",", "."))}`).join(",");
+  const cantidadExtraValida = (valor) => {
+    const texto = String(valor).trim();
+    const cantidad = Number(texto.replace(",", "."));
+    return /^\d{1,6}([.,]\d{1,2})?$/.test(texto) && cantidad > 0 && cantidad <= 99;
+  };
   const claveSlot = (s) => `${s.grupo}.${s.posicion}`;
   const grupoDe = (l, s) => prod(l.producto).componentes.find((g) => g.id === s.grupo);
   const opcionDe = (l, s) => grupoDe(l, s).opciones.find((o) => o.id === s.producto);
-  const slotSinCambios = (l, s) => s.sin.size === 0 && conAgregados(s).length === 0 && s.producto === grupoDe(l, s).opciones[0].id;
+  const slotSinCambios = (l, s) => s.sin.size === 0 && extrasInsumo(s).length === 0
+    && conAgregados(s).length === 0 && s.producto === grupoDe(l, s).opciones[0].id;
   const sinCambios = (l) => l.sin.size === 0 && conAgregados(l).length === 0 && (!l.slots || l.slots.every((s) => slotSinCambios(l, s)));
   const firmaSin = (x) => [...x.sin].sort((a, b) => a - b).join(",");
   const firmaAg = (x) => conAgregados(x).sort((a, b) => a[0] - b[0]).map(([a, c]) => `${a}x${c}`).join(",");
-  const firma = (l) => [l.producto, firmaSin(l), firmaAg(l), (l.slots || []).map((s) => `${claveSlot(s)}:${s.producto}:${firmaSin(s)}:${firmaAg(s)}`).join(";")].join("|");
+  const firma = (l) => [l.producto, firmaSin(l), firmaAg(l), (l.slots || []).map((s) =>
+    `${claveSlot(s)}:${s.producto}:${firmaSin(s)}:${firmaInsumos(s)}:${firmaAg(s)}`).join(";")].join("|");
   const precioAg = (x) => conAgregados(x).reduce((t, [a, c]) => t + agr(a).precio * c, 0);
   const precioUnidad = (l) => prod(l.producto).precio + precioAg(l) + (l.slots || []).reduce((t, s) => t + precioAg(s), 0);
   const sePuedePedir = (p) => (p.componentes || []).every((g) => g.opciones.length > 0);
@@ -35,13 +46,17 @@
   function slotsPorDefecto(p) {
     const slots = [];
     (p.componentes || []).forEach((g) => {
-      for (let n = 1; n <= g.cantidad; n++) slots.push({ grupo: g.id, posicion: n, producto: g.opciones[0].id, sin: new Set(), ags: new Map() });
+      for (let n = 1; n <= g.cantidad; n++) slots.push({
+        grupo: g.id, posicion: n, producto: g.opciones[0].id, sin: new Set(), insumosExtra: [], ags: new Map(),
+      });
     });
     return slots.length ? slots : null;
   }
   const nuevaLinea = (pid) => ({ id: siguiente++, producto: pid, cantidad: 1, sin: new Set(), ags: new Map(), slots: slotsPorDefecto(prod(pid)), slotAbierto: null });
   const clonar = (l) => ({ id: siguiente++, producto: l.producto, cantidad: 1, sin: new Set(l.sin), ags: new Map(l.ags),
-    slots: l.slots ? l.slots.map((s) => ({ ...s, sin: new Set(s.sin), ags: new Map(s.ags) })) : null, slotAbierto: null });
+    slots: l.slots ? l.slots.map((s) => ({
+      ...s, sin: new Set(s.sin), insumosExtra: extrasInsumo(s).map((extra) => ({ ...extra })), ags: new Map(s.ags),
+    })) : null, slotAbierto: null });
 
   // Une líneas idénticas (mismo producto, mismos componentes, mismos ingredientes quitados y mismos agregados).
   function fusionar() {
@@ -114,6 +129,57 @@
     });
   }
 
+  function controlesInsumosExtra(padre, x, pref) {
+    if (!insumos.length) {
+      padre.append(el("p", "ayuda", "No hay insumos en el inventario para sumar."));
+      return;
+    }
+    extrasInsumo(x).forEach((extra, indice) => {
+      const fila = el("div", "fila-agregado");
+      const selector = document.createElement("select");
+      selector.setAttribute("aria-label", "Insumo extra del componente");
+      selector.dataset.foco = `${pref}insumo${indice}`;
+      const vacio = document.createElement("option");
+      vacio.value = ""; vacio.textContent = "Elige un insumo";
+      selector.append(vacio);
+      const usados = new Set(extrasInsumo(x)
+        .filter((_, otro) => otro !== indice)
+        .map((item) => Number(item.insumo)));
+      insumos.forEach((insumo) => {
+        if (usados.has(insumo.id)) return;
+        const opcion = document.createElement("option");
+        opcion.value = insumo.id; opcion.textContent = `${insumo.nombre} (${insumo.unidad})`;
+        opcion.selected = Number(extra.insumo) === insumo.id;
+        selector.append(opcion);
+      });
+      selector.addEventListener("change", () => {
+        extra.insumo = Number(selector.value) || "";
+        foco = selector.dataset.foco;
+        pintar();
+      });
+
+      const cantidad = document.createElement("input");
+      cantidad.type = "text"; cantidad.inputMode = "decimal"; cantidad.maxLength = 9;
+      cantidad.placeholder = "Cantidad"; cantidad.value = extra.cantidad;
+      cantidad.setAttribute("aria-label", "Cantidad del insumo extra");
+      cantidad.dataset.foco = `${pref}cantidad${indice}`;
+      cantidad.addEventListener("input", () => { extra.cantidad = cantidad.value; validar(); });
+      cantidad.addEventListener("change", () => { foco = cantidad.dataset.foco; pintar(); });
+
+      const quitar = btn("−", "Quitar insumo extra", () => {
+        x.insumosExtra.splice(indice, 1); pintar();
+      });
+      fila.append(selector, cantidad, quitar);
+      padre.append(fila);
+    });
+    const agregar = btn("+ Insumo", "Agregar insumo extra", () => {
+      x.insumosExtra.push({ insumo: "", cantidad: "1" });
+      pintar();
+    });
+    agregar.disabled = extrasInsumo(x).length >= insumos.length;
+    padre.append(agregar);
+  }
+
   const nombresSin = (ings, x) => [...x.sin].map((id) => ings.find((i) => i.id === id)?.nombre).filter(Boolean);
   function modsTexto(ings, x) {
     const partes = [];
@@ -121,7 +187,15 @@
     conAgregados(x).forEach(([a, c]) => partes.push(`+ ${agr(a).nombre}${c > 1 ? ` ×${c}` : ""}`));
     return partes.join(" · ");
   }
-  const resumenSlot = (l, s) => { const o = opcionDe(l, s), m = modsTexto(o.ingredientes, s); return m ? `${o.nombre} · ${m}` : o.nombre; };
+  const resumenSlot = (l, s) => {
+    const o = opcionDe(l, s);
+    const extras = extrasInsumo(s).map((extra) => {
+      const insumo = insumos.find((item) => item.id === Number(extra.insumo));
+      return insumo ? `+ ${insumo.nombre} ${extra.cantidad} ${insumo.unidad}` : "";
+    }).filter(Boolean);
+    const cambios = [modsTexto(o.ingredientes, s), ...extras].filter(Boolean).join(" · ");
+    return cambios ? `${o.nombre} · ${cambios}` : o.nombre;
+  };
 
   // Un componente del combo («Completo 2 de 2»): se edita por separado de los demás.
   function tarjetaSlot(l, s) {
@@ -144,6 +218,10 @@
         lab.append(sel); cuerpo.append(lab);
       }
       const q = el("fieldset", "grupo"); q.append(el("legend", "", "Quitar ingredientes")); controlesQuitar(q, o.ingredientes, s, `s${clave}`); cuerpo.append(q);
+      const extraInsumos = el("fieldset", "grupo");
+      extraInsumos.append(el("legend", "", `Insumos extra para ${g.nombre} ${s.posicion}`));
+      controlesInsumosExtra(extraInsumos, s, `s${clave}`);
+      cuerpo.append(extraInsumos);
       if (agregados.length) { const a = el("fieldset", "grupo"); a.append(el("legend", "", `Agregados para ${g.nombre} ${s.posicion}`)); controlesAgregados(a, s, `s${clave}`); cuerpo.append(a); }
       t.append(cuerpo);
     }
@@ -153,7 +231,7 @@
   function editor(l) {
     const p = prod(l.producto), caja = el("div", "editor");
     if (l.slots) {
-      caja.append(el("p", "ayuda", "Cada componente se edita por separado: elige el producto, quita ingredientes o agrega extras solo a ese."));
+      caja.append(el("p", "ayuda", "Cada componente se edita por separado: elige el producto, quita ingredientes, suma insumos del inventario o agrega extras solo a ese."));
       l.slots.forEach((s) => caja.append(tarjetaSlot(l, s)));
     }
     if (!l.slots || p.ingredientes.length) {
@@ -237,6 +315,16 @@
     const c = canalActual();
     if (!c) return "Elige el canal de venta.";
     if (!lineas.length) return "Agrega al menos un producto.";
+    for (const linea of lineas) {
+      for (const componente of linea.slots || []) {
+        for (const extra of extrasInsumo(componente)) {
+          if (!extra.insumo || !cantidadExtraValida(extra.cantidad))
+            return "Completa o quita cada fila de insumo extra.";
+          if (componente.sin.has(Number(extra.insumo)))
+            return "No puedes sumar como extra un ingrediente marcado para quitar.";
+        }
+      }
+    }
     if (c === "retiro" && !$("f-retiro").value.trim()) return "Indica el nombre de quien retira.";
     if (c === "domicilio" && !($("f-dnombre").value.trim() && $("f-dtel").value.trim() && $("f-ddir").value.trim()))
       return "Completa nombre, teléfono y dirección.";
@@ -262,6 +350,7 @@
           items: lineas.map((l) => ({ producto: l.producto, cantidad: l.cantidad, sin: [...l.sin],
             agregados: conAgregados(l).map(([agregado, cantidad]) => ({ agregado, cantidad })),
             ...(l.slots ? { componentes: l.slots.map((s) => ({ grupo: s.grupo, posicion: s.posicion, producto: s.producto, sin: [...s.sin],
+              insumos_extra: extrasInsumo(s).map(({ insumo, cantidad }) => ({ insumo, cantidad })),
               agregados: conAgregados(s).map(([agregado, cantidad]) => ({ agregado, cantidad })) })) } : {}) })),
           agregados: [...sueltos].map(([agregado, cantidad]) => ({ agregado, cantidad })),
         }) });

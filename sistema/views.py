@@ -57,7 +57,10 @@ def garzon(request):
                      "recetas__insumo", "componentes__opciones__recetas__insumo")]
     agregados = [{"id": a.pk, "nombre": a.nombre, "precio": int(a.precio)}
                  for a in Agregado.objects.filter(activo=True)]
-    return render(request, "sistema/garzon.html", {"productos": productos, "agregados": agregados})
+    insumos = [{"id": i.pk, "nombre": i.nombre, "unidad": i.unidad} for i in Insumo.objects.order_by("nombre")]
+    return render(request, "sistema/garzon.html", {
+        "productos": productos, "agregados": agregados, "insumos": insumos,
+    })
 
 
 @rol_requerido("garzon", api=True)
@@ -110,6 +113,11 @@ def _componente_comanda(c, cantidad_linea):
         "g": c.nombre_grupo, "pos": c.posicion, "n": c.producto.nombre, "d": c.producto.detalle,
         "sin": sorted(quitados.values()),
         "ag": [{"n": a.agregado.nombre, "c": a.cantidad} for a in c.agregados_componente.all()],
+        "insumos_extra": [{
+            "n": extra.insumo.nombre,
+            "c": _cantidad(extra.cantidad * cantidad_linea),
+            "u": extra.insumo.unidad,
+        } for extra in c.insumos_extra.all()],
         "ins": [{"n": r.insumo.nombre, "c": _cantidad(r.cantidad_por_unidad * cantidad_linea), "u": r.insumo.unidad}
                 for r in c.producto.recetas.all() if r.insumo_id not in quitados],
     }
@@ -148,6 +156,7 @@ def api_comandas(request):
                                   "pedido__detalles__agregados_linea__agregado",
                                   "pedido__detalles__componentes__producto__recetas__insumo",
                                   "pedido__detalles__componentes__sin_insumos",
+                                  "pedido__detalles__componentes__insumos_extra__insumo",
                                   "pedido__detalles__componentes__agregados_componente__agregado",
                                   "pedido__agregados__agregado__recetas__insumo").order_by("hora_llegada"))
     ahora = timezone.now()

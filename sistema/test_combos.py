@@ -6,8 +6,8 @@ from decimal import Decimal
 from django.urls import reverse
 
 from . import services
-from .models import (ComponenteCombo, DetalleAgregado, DetalleComponente, Insumo, Pedido, Producto, Receta,
-                     RecetaAgregado)
+from .models import (ComponenteCombo, DetalleAgregado, DetalleComponente, Insumo, InsumoExtraComponente,
+                     MovimientoInventario, Pedido, Producto, Receta, RecetaAgregado)
 from .test_personalizacion import PersonalizacionBase
 
 
@@ -26,9 +26,11 @@ class CombosBase(PersonalizacionBase):
         self.tomate.stock_actual = 5; self.tomate.save()
         self.salsa.stock_actual = 5; self.salsa.save()
 
-    def comp(self, pos, producto=None, sin=(), agregados=(), grupo=None):
+    def comp(self, pos, producto=None, sin=(), agregados=(), grupo=None, insumos_extra=()):
         return {"grupo": (grupo or self.grupo).pk, "posicion": pos, "producto": (producto or self.prod).pk,
-                "sin": [i.pk for i in sin], "agregados": [{"agregado": a.pk, "cantidad": n} for a, n in agregados]}
+                "sin": [i.pk for i in sin],
+                "insumos_extra": [{"insumo": i.pk, "cantidad": n} for i, n in insumos_extra],
+                "agregados": [{"agregado": a.pk, "cantidad": n} for a, n in agregados]}
 
     def pedir_combo(self, componentes=None, cantidad=1, combo=None, **linea):
         item = {"producto": (combo or self.combo).pk, "cantidad": cantidad, **linea}
@@ -73,6 +75,15 @@ class DescuentoPorComponenteTests(CombosBase):
         da = DetalleAgregado.objects.get(pedido=p)
         self.assertEqual((da.componente.posicion, da.cantidad), (2, 1))   # quedó ligado al Completo 2, no al otro
 
+    def test_insumo_extra_se_guarda_y_descuenta_por_cada_combo(self):
+        p = self.pedir_combo(
+            [self.comp(1, insumos_extra=[(self.tomate, "0.02")]), self.comp(2)], cantidad=2)
+        extra = InsumoExtraComponente.objects.get(componente__detalle__pedido=p)
+        movimiento = MovimientoInventario.objects.get(pedido=p, insumo=self.tomate)
+        self.assertEqual((extra.componente.posicion, extra.cantidad), (1, Decimal("0.02")))
+        self.assertEqual((movimiento.cantidad, self.stock(self.tomate)), (Decimal("0.04"), Decimal("4.96")))
+        self.assertEqual(p.total, 11000)
+
     def test_varios_combos_en_una_linea_multiplican_por_cada_uno(self):
         self.pedir_combo([self.comp(1, sin=[self.palta]), self.comp(2)], cantidad=2)
         self.assertEqual((self.stock(self.pan), self.stock(self.palta)), (36, Decimal("4.90")))   # 4 panes; palta solo en el Completo 2 (2 combos)
@@ -106,7 +117,10 @@ class DescuentoPorComponenteTests(CombosBase):
         self.assertEqual((self.stock(bebida), self.stock(self.pan)), (8, 36))
 
     def test_anular_repone_exactamente_lo_que_se_descontó(self):
-        p = self.pedir_combo([self.comp(1, sin=[self.palta]), self.comp(2, producto=self.as_, agregados=[(self.extra, 1)])])
+        p = self.pedir_combo([
+            self.comp(1, sin=[self.palta], insumos_extra=[(self.tomate, "0.02")]),
+            self.comp(2, producto=self.as_, agregados=[(self.extra, 1)]),
+        ])
         services.anular_pedido(p, self.admin, "error")
         self.assertEqual((self.stock(self.pan), self.stock(self.palta), self.stock(self.tomate), self.stock(self.salsa)), (40, 5, 5, 5))
 
@@ -119,6 +133,13 @@ class DescuentoPorComponenteTests(CombosBase):
         self.assertEqual(self.stock(self.pan), 40)
         self.pedir_combo([self.comp(1, sin=[self.palta]), self.comp(2)])       # quitando una palta, sí alcanza
         self.assertEqual(self.stock(self.palta), Decimal("0.02"))
+
+    def test_sin_stock_para_insumo_extra_revierte_el_pedido(self):
+        self.tomate.stock_actual = Decimal("0.03"); self.tomate.save()
+        with self.assertRaises(services.ErrorNegocio):
+            self.pedir_combo([self.comp(1, insumos_extra=[(self.tomate, "0.02")]), self.comp(2)], cantidad=2)
+        self.assertEqual((Pedido.objects.count(), self.stock(self.pan), self.stock(self.tomate)),
+                         (0, Decimal("40.00"), Decimal("0.03")))
 
 
 class ValidacionDeComponentesTests(CombosBase):
@@ -151,6 +172,24 @@ class ValidacionDeComponentesTests(CombosBase):
                      [{**self.comp(1), "sin": "palta"}], [{**self.comp(1), "producto": "1; DROP"}],
                      [{**self.comp(1), "agregados": [{"agregado": "x", "cantidad": 1}]}]):
             self.assertRechaza(malo)
+
+    def test_insumos_extra_invalidos_o_duplicados_se_rechazan(self):
+        malos = (
+            "tomate",
+            [{"insumo": self.tomate.pk, "cantidad": "abc"}],
+            [{"insumo": self.tomate.pk, "cantidad": "0"}],
+            [{"insumo": self.tomate.pk, "cantidad": "100"}],
+            [{"insumo": self.tomate.pk, "cantidad": "0.001"}],
+            [{"insumo": 99999, "cantidad": "1"}],
+            [{"insumo": self.tomate.pk, "cantidad": "1"}, {"insumo": self.tomate.pk, "cantidad": "2"}],
+        )
+        for extras in malos:
+            with self.subTest(extras=extras):
+                self.assertRechaza([{**self.comp(1), "insumos_extra": extras}, self.comp(2)])
+        self.assertRechaza([
+            self.comp(1, sin=[self.palta], insumos_extra=[(self.palta, "0.01")]),
+            self.comp(2),
+        ])
 
     def test_componentes_en_un_producto_que_no_es_combo(self):
         with self.assertRaises(services.ErrorNegocio):
@@ -195,6 +234,15 @@ class ApiCocinaYPantallaTests(CombosBase):
         self.assertEqual((c2["pos"], c2["n"], c2["sin"], c2["ag"]), (2, "Completo as", [], [{"n": "Salsa verde", "c": 2}]))
         self.assertEqual({i["n"] for i in c2["ins"]}, {"Pan", "Tomate"})
 
+    def test_la_cocina_ve_el_insumo_extra_con_cantidad_total_y_unidad(self):
+        r = self._api([{"producto": self.combo.pk, "cantidad": 2, "componentes": [
+            self.comp(1, insumos_extra=[(self.tomate, "0.02")]), self.comp(2)]}])
+        self.assertEqual(r.status_code, 200, r.content)
+        self.client.force_login(self.cocina)
+        item = self.client.get(reverse("api_comandas")).json()["comandas"][0]["items"][0]
+        self.assertEqual(item["comp"][0]["insumos_extra"], [{"n": "Tomate", "c": "0.04", "u": "kg"}])
+        self.assertEqual(item["comp"][1]["insumos_extra"], [])
+
     def test_los_agregados_de_componentes_no_se_duplican_como_sueltos(self):
         self._api([{"producto": self.combo.pk, "cantidad": 1, "componentes": [self.comp(1, agregados=[(self.extra, 1)])]}])
         self.client.force_login(self.cocina)
@@ -212,6 +260,8 @@ class ApiCocinaYPantallaTests(CombosBase):
         por_nombre = {o["nombre"]: {i["nombre"] for i in o["ingredientes"]} for o in g["opciones"]}
         self.assertEqual(por_nombre["Completo as"], {"Pan", "Tomate"})
         self.assertEqual(next(p for p in datos if p["id"] == self.prod.pk)["componentes"], [])   # un producto normal no trae componentes
+        datos_insumos = json.loads(html.split('id="datos-insumos" type="application/json">')[1].split("</script>")[0])
+        self.assertIn({"id": self.tomate.pk, "nombre": "Tomate", "unidad": "kg"}, datos_insumos)
 
     def test_nombres_hostiles_en_un_componente_salen_como_texto(self):
         xss = '<img src=x onerror=alert("XSS-7731")>'
