@@ -1,7 +1,6 @@
 from decimal import Decimal
 
 from django.contrib.auth.models import AbstractUser
-from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from .campos import TextoCifrado
@@ -45,24 +44,6 @@ class Producto(models.Model):
         return self.nombre
 
 
-class ComponenteCombo(models.Model):
-    producto = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="componentes")
-    nombre = models.CharField(max_length=100)
-    cantidad = models.PositiveSmallIntegerField(
-        default=1, validators=[MinValueValidator(1), MaxValueValidator(99)])
-    opciones = models.ManyToManyField(Producto, related_name="opciones_de_componente", blank=True)
-
-    class Meta:
-        ordering = ["pk"]
-        constraints = [
-            models.CheckConstraint(condition=models.Q(cantidad__gte=1, cantidad__lte=99),
-                                   name="componente_combo_cantidad_rango"),
-        ]
-
-    def __str__(self):
-        return f"{self.producto}: {self.nombre}"
-
-
 class Insumo(models.Model):
     """El stock se controla por Insumo (ingrediente), no por Producto."""
     nombre = models.CharField(max_length=100)
@@ -87,6 +68,22 @@ class Receta(models.Model):
 
     class Meta:
         unique_together = ("producto", "insumo")
+
+
+class ComponenteCombo(models.Model):
+    """Parte de un combo. Ejemplo: «Combo 2» = un componente «Completo» con cantidad 2 y, como opciones, los
+    completos que se pueden elegir. Cada unidad (Completo 1, Completo 2…) se personaliza por separado."""
+    combo = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="componentes")
+    nombre = models.CharField(max_length=60, default="Completo")
+    cantidad = models.PositiveSmallIntegerField(default=1)
+    opciones = models.ManyToManyField(Producto, related_name="opcion_en_combos")
+    orden = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["orden", "pk"]
+
+    def __str__(self):
+        return f"{self.cantidad} × {self.nombre} ({self.combo})"
 
 
 class Agregado(models.Model):
@@ -183,51 +180,37 @@ class DetallePedido(models.Model):
     producto = models.ForeignKey(Producto, on_delete=models.PROTECT)
     cantidad = models.PositiveIntegerField()
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=0)
+    # Ingredientes que se quitan en ESTA línea del pedido («completo sin palta»): no se descuentan del inventario.
+    sin_insumos = models.ManyToManyField(Insumo, blank=True, related_name="quitado_en_detalles")
 
     def subtotal(self):
         return self.precio_unitario * self.cantidad
 
 
-class EleccionComponenteCombo(models.Model):
-    detalle = models.ForeignKey(DetallePedido, on_delete=models.CASCADE, related_name="elecciones")
-    componente = models.ForeignKey(ComponenteCombo, on_delete=models.PROTECT)
-    producto = models.ForeignKey(Producto, on_delete=models.PROTECT)
-    combo_indice = models.PositiveSmallIntegerField()
+class DetalleComponente(models.Model):
+    """Un componente concreto de un combo pedido (por ejemplo «Completo 2 de 2»): qué producto es y qué se le quitó."""
+    detalle = models.ForeignKey(DetallePedido, on_delete=models.CASCADE, related_name="componentes")
+    grupo = models.ForeignKey(ComponenteCombo, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    nombre_grupo = models.CharField(max_length=60)          # copia, para que el historial no cambie si se edita el combo
     posicion = models.PositiveSmallIntegerField()
-    ingredientes_omitidos = models.ManyToManyField(Insumo, related_name="omisiones_combo", blank=True)
+    producto = models.ForeignKey(Producto, on_delete=models.PROTECT, related_name="+")
+    sin_insumos = models.ManyToManyField(Insumo, blank=True, related_name="quitado_en_componentes")
 
     class Meta:
-        ordering = ["combo_indice", "componente_id", "posicion"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["detalle", "combo_indice", "componente", "posicion"],
-                name="eleccion_componente_combo_unica",
-            ),
-        ]
-
-
-class InsumoExtraComponenteCombo(models.Model):
-    eleccion = models.ForeignKey(EleccionComponenteCombo, on_delete=models.CASCADE, related_name="insumos_extra")
-    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT)
-    cantidad = models.DecimalField(max_digits=10, decimal_places=3,
-                                   validators=[MinValueValidator(Decimal("0.001")),
-                                               MaxValueValidator(Decimal("99"))])
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=["eleccion", "insumo"], name="insumo_extra_componente_unico"),
-            models.CheckConstraint(condition=models.Q(cantidad__gt=0, cantidad__lte=99),
-                                   name="insumo_extra_componente_rango"),
-        ]
+        ordering = ["grupo_id", "posicion", "pk"]
 
 
 class DetalleAgregado(models.Model):
     pedido = models.ForeignKey(Pedido, on_delete=models.CASCADE, related_name="agregados")
+    # Si se pidió para un producto en particular, apunta a esa línea; si es nulo, es un agregado suelto del pedido.
+    detalle = models.ForeignKey(DetallePedido, null=True, blank=True, on_delete=models.CASCADE,
+                                related_name="agregados_linea")
+    # Si se pidió para un componente en particular de un combo (por ejemplo, solo el «Completo 2»).
+    componente = models.ForeignKey(DetalleComponente, null=True, blank=True, on_delete=models.CASCADE,
+                                   related_name="agregados_componente")
     agregado = models.ForeignKey(Agregado, on_delete=models.PROTECT)
     cantidad = models.PositiveIntegerField()
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=0)
-    eleccion = models.ForeignKey(
-        EleccionComponenteCombo, null=True, blank=True, on_delete=models.CASCADE, related_name="agregados")
 
     def subtotal(self):
         return self.precio_unitario * self.cantidad

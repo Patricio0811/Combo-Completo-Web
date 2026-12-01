@@ -13,7 +13,7 @@ from django.views.decorators.http import require_POST
 
 from . import respaldo, services
 from .models import (
-    Agregado, AlertaStock, Comanda, Insumo, Pago, Pedido, Producto, Receta, RegistroAuditoria, CierreCaja,
+    Agregado, AlertaStock, Comanda, Insumo, Pago, Pedido, Producto, RegistroAuditoria, CierreCaja,
 )
 from .permisos import rol_requerido
 from .services import ErrorNegocio
@@ -41,36 +41,23 @@ def inicio(request):
 # ---------- Garzón (HU01) ----------
 @rol_requerido("garzon")
 def garzon(request):
-    productos = []
-    for producto in Producto.objects.filter(activo=True).prefetch_related(
-            "componentes__opciones__recetas__insumo"):
-        componentes = []
-        for componente in producto.componentes.all():
-            opciones = []
-            for opcion in componente.opciones.filter(activo=True, componentes__isnull=True):
-                opciones.append({
-                    "id": opcion.pk, "nombre": opcion.nombre, "detalle": opcion.detalle,
-                    "receta": [{
-                        "id": receta.insumo_id, "nombre": receta.insumo.nombre,
-                        "cantidad": format(receta.cantidad_por_unidad.normalize(), "f"),
-                        "unidad": receta.insumo.unidad,
-                    } for receta in opcion.recetas.all()],
-                })
-            componentes.append({
-                "id": componente.pk, "nombre": componente.nombre, "cantidad": componente.cantidad,
-                "opciones": opciones,
-            })
-        productos.append({
-            "id": producto.pk, "nombre": producto.nombre, "precio": int(producto.precio),
-            "componentes": componentes,
-        })
+    def _ingredientes(prod):
+        return [{"id": r.insumo_id, "nombre": r.insumo.nombre} for r in prod.recetas.all()]
+
+    def _componentes(prod):
+        """Combos: grupos («2 × Completo») con los productos que se pueden elegir y sus ingredientes."""
+        return [{"id": g.pk, "nombre": g.nombre, "cantidad": g.cantidad,
+                 "opciones": [{"id": o.pk, "nombre": o.nombre, "ingredientes": _ingredientes(o)}
+                              for o in g.opciones.all() if o.activo]}
+                for g in prod.componentes.all()]
+
+    productos = [{"id": p.pk, "nombre": p.nombre, "precio": int(p.precio), "ingredientes": _ingredientes(p),
+                  "componentes": _componentes(p)}
+                 for p in Producto.objects.filter(activo=True).prefetch_related(
+                     "recetas__insumo", "componentes__opciones__recetas__insumo")]
     agregados = [{"id": a.pk, "nombre": a.nombre, "precio": int(a.precio)}
                  for a in Agregado.objects.filter(activo=True)]
-    insumos = [{"id": i.pk, "nombre": i.nombre, "unidad": i.unidad}
-               for i in Insumo.objects.order_by("nombre")]
-    return render(request, "sistema/garzon.html", {
-        "productos": productos, "agregados": agregados, "insumos": insumos,
-    })
+    return render(request, "sistema/garzon.html", {"productos": productos, "agregados": agregados})
 
 
 @rol_requerido("garzon", api=True)
@@ -116,34 +103,28 @@ def _cantidad(x):
     return format(x.normalize(), "f")
 
 
+def _componente_comanda(c, cantidad_linea):
+    """Un componente de un combo (por ejemplo «Completo 2»): qué producto es, qué se le quita y qué se le agrega."""
+    quitados = {i.pk: i.nombre for i in c.sin_insumos.all()}
+    return {
+        "g": c.nombre_grupo, "pos": c.posicion, "n": c.producto.nombre, "d": c.producto.detalle,
+        "sin": sorted(quitados.values()),
+        "ag": [{"n": a.agregado.nombre, "c": a.cantidad} for a in c.agregados_componente.all()],
+        "ins": [{"n": r.insumo.nombre, "c": _cantidad(r.cantidad_por_unidad * cantidad_linea), "u": r.insumo.unidad}
+                for r in c.producto.recetas.all() if r.insumo_id not in quitados],
+    }
+
+
 def _item_comanda(d):
     """Producto de la comanda con su detalle y los insumos que consume (para la vista ampliada de cocina)."""
+    quitados = {i.pk: i.nombre for i in d.sin_insumos.all()}
     return {
         "n": d.producto.nombre, "c": d.cantidad, "d": d.producto.detalle,
+        "sin": sorted(quitados.values()),                                    # «SIN palta»: lo ve la cocina
+        "ag": [{"n": a.agregado.nombre, "c": a.cantidad} for a in d.agregados_linea.all() if a.componente_id is None],
+        "comp": [_componente_comanda(c, d.cantidad) for c in d.componentes.all()],
         "ins": [{"n": r.insumo.nombre, "c": _cantidad(r.cantidad_por_unidad * d.cantidad), "u": r.insumo.unidad}
-                for r in d.producto.recetas.all()],
-        "componentes": [{
-            "nombre": eleccion.componente.nombre,
-            "producto": eleccion.producto.nombre,
-            "combo": eleccion.combo_indice + 1,
-            "posicion": eleccion.posicion + 1,
-            "detalle": eleccion.producto.detalle,
-            "quitar": [i.nombre for i in eleccion.ingredientes_omitidos.all()],
-            "insumos_extra": [{
-                "nombre": extra.insumo.nombre, "cantidad": _cantidad(extra.cantidad),
-                "unidad": extra.insumo.unidad,
-            } for extra in eleccion.insumos_extra.all()],
-            "agregados": [{
-                "nombre": agregado.agregado.nombre, "cantidad": agregado.cantidad,
-            } for agregado in eleccion.agregados.all()],
-            "ins": [
-                {"n": receta.insumo.nombre, "c": _cantidad(receta.cantidad_por_unidad), "u": receta.insumo.unidad}
-                for receta in eleccion.producto.recetas.all()
-                if receta.insumo_id not in {i.pk for i in eleccion.ingredientes_omitidos.all()}
-            ] + [{
-                "n": extra.insumo.nombre, "c": _cantidad(extra.cantidad), "u": extra.insumo.unidad,
-            } for extra in eleccion.insumos_extra.all()],
-        } for eleccion in d.elecciones.all()],
+                for r in d.producto.recetas.all() if r.insumo_id not in quitados],   # solo lo que realmente se usa
     }
 
 
@@ -163,13 +144,12 @@ def api_comandas(request):
     comandas = (Comanda.objects.exclude(estado="lista").exclude(pedido__estado="anulado")
                 .select_related("pedido", "pedido__pedidolocal", "pedido__pedidoretiro",
                                 "pedido__pedidodomicilio__cliente")
-                .prefetch_related("pedido__detalles__producto__recetas__insumo",
-                                  "pedido__detalles__elecciones__producto__recetas__insumo",
-                                  "pedido__detalles__elecciones__ingredientes_omitidos",
-                                  "pedido__detalles__elecciones__insumos_extra__insumo",
-                                  "pedido__detalles__elecciones__agregados__agregado__recetas__insumo",
-                                  "pedido__agregados__agregado__recetas__insumo")
-                .order_by("hora_llegada"))
+                .prefetch_related("pedido__detalles__producto__recetas__insumo", "pedido__detalles__sin_insumos",
+                                  "pedido__detalles__agregados_linea__agregado",
+                                  "pedido__detalles__componentes__producto__recetas__insumo",
+                                  "pedido__detalles__componentes__sin_insumos",
+                                  "pedido__detalles__componentes__agregados_componente__agregado",
+                                  "pedido__agregados__agregado__recetas__insumo").order_by("hora_llegada"))
     ahora = timezone.now()
     data = []
     for c in comandas:
@@ -179,8 +159,8 @@ def api_comandas(request):
             "estado": c.estado, "obs": p.observaciones,
             "segundos": int((ahora - c.hora_llegada).total_seconds()),
             "hora": timezone.localtime(c.hora_llegada).strftime("%H:%M"),
-            "items": [_item_comanda(d) for d in p.detalles.all()] + [
-                _item_agregado(a) for a in p.agregados.filter(eleccion__isnull=True)],
+            "items": [_item_comanda(d) for d in p.detalles.all()]
+            + [_item_agregado(a) for a in p.agregados.all() if a.detalle_id is None],   # los de una línea van dentro de ella
         })
     return JsonResponse({"comandas": data})
 

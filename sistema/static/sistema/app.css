@@ -111,20 +111,6 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .lineas{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .lineas li{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center}
 .ctl{display:flex;align-items:center;gap:6px} .ctl b{min-width:1.6em;text-align:center;font:700 1.1rem var(--ticket)}
-.combo-resumen{grid-column:1/-1;display:grid;gap:6px}
-.combo-resumen-unidad{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border-left:3px solid var(--mostaza);background:#c98a0014}
-.dialogo-combo{width:min(760px,calc(100% - 24px));max-height:90vh;padding:0;border:0;border-radius:var(--radio);background:var(--fondo);color:var(--tinta)}
-.dialogo-combo::backdrop{background:#0009}
-.dialogo-combo .panel{max-height:90vh;overflow:auto}
-.combo-unidad{display:grid;gap:10px;margin:12px 0;padding:12px;border:1px solid var(--linea);border-radius:var(--radio)}
-.combo-unidad legend{font-weight:700}
-.combo-ingredientes,.combo-personalizacion{display:grid;gap:8px;margin:0;padding:8px;border:1px solid var(--linea);border-radius:var(--radio)}
-.combo-check{display:flex;align-items:center;gap:8px}
-.combo-check input{width:22px;height:22px;min-height:0}
-.combo-personalizacion{grid-template-columns:1fr}
-.combo-extra-fila{display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,120px) auto;gap:8px;align-items:center;margin:6px 0}
-.combo-extra-fila input{min-width:0}
-.combo-extra-fila .btn{min-width:40px}
 .total{display:flex;justify-content:space-between;align-items:baseline;font:700 1.4rem var(--ticket);margin:0;padding-top:8px;border-top:2px solid var(--tinta)}
 .listos{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--verde);color:#fff;padding:12px 16px;border-radius:var(--radio);margin-bottom:14px;font-weight:700}
 .listos[hidden]{display:none}
@@ -156,18 +142,6 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .quitar{display:flex;align-items:center;gap:6px;font-weight:600} .quitar input{width:22px;height:22px;min-width:0;min-height:0}
 .formulario textarea{font:inherit;padding:10px 12px;border:2px solid var(--linea);border-radius:var(--radio);background:var(--papel);color:var(--tinta);width:100%;resize:vertical}
 .formulario textarea:focus{border-color:var(--tinta)}
-.componentes-combo{margin-top:16px}
-.fila-componente{display:grid;gap:12px;margin:12px 0;padding:12px;border:1px solid var(--linea);border-radius:var(--radio)}
-.fila-datos-componente{display:grid;grid-template-columns:minmax(180px,2fr) minmax(100px,1fr);gap:10px 12px}
-.campo-componente{display:grid;gap:4px}
-.campo-componente input{min-width:0}
-.opciones-componente{display:grid;gap:8px}
-.opciones-componente ul{display:flex;flex-wrap:wrap;gap:8px 18px;list-style:none;padding:0;margin:0}
-.opciones-componente>div{display:flex;flex-wrap:wrap;gap:8px 18px}
-.opciones-componente>div>div{display:flex}
-.opciones-componente li label{display:flex;align-items:center;gap:7px}
-.opciones-componente input[type=checkbox],.quitar-componente input{width:22px;height:22px;min-height:0}
-.quitar-componente{display:flex;align-items:center;gap:7px}
 
 /* Cocina: comanda ampliada */
 .ticket.abierto{grid-column:span 2;border-width:3px;box-shadow:0 6px 18px #0003}
@@ -188,3 +162,44 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .grafico .barras{width:100%;height:auto;max-height:380px}
 .barras .eje,.barras .valor{fill:var(--tinta);font:600 15px system-ui,sans-serif}
 .grafico .vacio{width:100%;margin:0}
+
+
+/* Personalizar una línea del pedido: quitar ingredientes y sumar agregados */
+.lineas li.linea{display:block}
+.fila-linea{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center}
+.mods{margin:4px 0 2px;font-size:.9rem;font-weight:600;color:var(--rojo)}
+.lineas li.linea>.btn.chico{margin-top:6px}
+.editor{margin-top:8px;padding:10px 12px;border:2px solid var(--tinta);border-radius:var(--radio);background:var(--fondo);display:grid;gap:10px}
+.editor .grupo{border:0;padding:0;margin:0;display:grid;gap:6px}
+.editor legend{font:700 .95rem var(--ticket);padding:0;margin-bottom:2px}
+.check{display:flex;align-items:center;gap:8px;font-weight:600;min-height:40px;cursor:pointer}
+.check input{width:24px;height:24px;min-height:0;flex:0 0 auto}
+.fila-agregado{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:600}
+/* Cocina: lo que se quita y lo que se agrega, bien visible */
+.ticket .sin{display:block;color:var(--rojo);font-weight:800;font-size:1.15rem;text-transform:uppercase}
+.ticket .mas{display:block;color:var(--verde);font-weight:700;font-size:1.05rem}
+
+
+/* Combos: componentes (admin) */
+.componente{border:2px solid var(--linea);border-radius:var(--radio);padding:12px;margin-bottom:12px;display:grid;gap:10px}
+.fila-comp{display:grid;grid-template-columns:2fr 1fr;gap:10px}
+/* Lista de casillas «Productos que se pueden elegir». Django 5 la dibuja con <div> (no con <ul>), así que se
+   apunta por el id del campo. Sin esto, la regla global label{display:grid} apilaba cada casilla ENCIMA de su nombre. */
+.componente [id$="-opciones"]{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}
+.componente [id$="-opciones"] label{display:flex;align-items:center;gap:10px;min-height:40px;font-weight:600;cursor:pointer}
+.componente [id$="-opciones"] input{flex:0 0 auto;width:22px;height:22px;min-width:0;min-height:0;margin:0}
+.etq.combo{background:var(--mostaza);color:#1a211d}
+
+/* Combos: cada componente se edita por separado */
+.mods.neutro{color:var(--suave);font-weight:400}
+.slot{border:2px solid var(--linea);border-radius:var(--radio);padding:8px 10px;background:var(--papel);display:grid;gap:8px}
+.slot.abierto{border-color:var(--tinta)}
+.slot-cab{display:grid;grid-template-columns:auto 1fr auto;gap:8px 12px;align-items:center}
+.slot-res{font-size:.92rem;color:var(--suave)} .slot-res.cambiado{color:var(--rojo);font-weight:700}
+.slot-cuerpo{display:grid;gap:10px;padding-top:6px;border-top:1px dashed var(--linea)}
+@media (max-width:520px){.slot-cab{grid-template-columns:1fr auto}.slot-res{grid-column:1/-1;order:3}}
+
+
+/* Cocina: componentes de un combo */
+.ticket .componente-cocina{margin:4px 0 6px 14px;padding-left:10px;border-left:4px solid var(--mostaza);display:grid;gap:1px}
+.ticket .comp-nombre{font-weight:700;font-size:1.1rem}

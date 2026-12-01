@@ -6,15 +6,14 @@ from django.db import transaction
 from django.db.models import Sum
 
 from .models import (
-    Agregado, AlertaStock, CierreCaja, Cliente, Comanda, ComponenteCombo, DetalleAgregado, DetallePedido,
-    EleccionComponenteCombo, Insumo, InsumoExtraComponenteCombo, MovimientoInventario, Pago, Pedido,
-    PedidoDomicilio, PedidoLocal, PedidoRetiro, Producto, Receta, RecetaAgregado, RegistroAuditoria,
+    DetalleComponente,
+    Agregado, AlertaStock, CierreCaja, Cliente, Comanda, DetalleAgregado, DetallePedido, Insumo,
+    MovimientoInventario, Pago, Pedido, PedidoDomicilio, PedidoLocal,
+    PedidoRetiro, Producto, Receta, RecetaAgregado, RegistroAuditoria,
 )
 
 CANALES = ("local", "retiro", "domicilio")
 MAX_CANTIDAD_AGREGADO = 99
-MAX_CANTIDAD_COMBO = 99
-_CANTIDAD_EXTRA = re.compile(r"^\d{1,6}([.,]\d{1,2})?$")
 
 
 class ErrorNegocio(Exception):
@@ -70,103 +69,97 @@ def _leer_agregados(agregados):
     return list(pedidos.items())
 
 
-def _leer_configuraciones_combo(producto, cantidad, configuraciones):
-    componentes = list(producto.componentes.prefetch_related("opciones", "opciones__componentes"))
-    if not componentes:
-        if configuraciones not in (None, []):
-            raise ErrorNegocio(f"El producto «{producto.nombre}» no tiene componentes configurables.")
+def _id_valido(valor, mensaje):
+    texto = str(valor).strip()
+    if not _ENTERO.match(texto):
+        raise ErrorNegocio(mensaje)
+    return int(texto)
+
+
+def _leer_ids(valor, mensaje):
+    valor = valor or []
+    if not isinstance(valor, (list, tuple)):
+        raise ErrorNegocio(mensaje)
+    return {_id_valido(x, mensaje) for x in valor}
+
+
+def _leer_componentes(lista):
+    """Componentes de un combo (por ejemplo Completo 1 y Completo 2), cada uno con su producto, lo que se le
+    quita («sin») y sus agregados, de forma independiente."""
+    if not lista:
+        return None
+    if not isinstance(lista, (list, tuple)):
+        raise ErrorNegocio("Datos de los componentes del combo no válidos.")
+    salida = []
+    for c in lista:
+        if not isinstance(c, dict):
+            raise ErrorNegocio("Datos de los componentes del combo no válidos.")
+        salida.append({
+            "grupo": _id_valido(c.get("grupo"), "Componente del combo no válido."),
+            "posicion": _id_valido(c.get("posicion"), "Componente del combo no válido."),
+            "producto": _id_valido(c.get("producto"), "Producto de un componente no válido."),
+            "sin": _leer_ids(c.get("sin"), "Hay un ingrediente no válido en el pedido."),
+            "agregados": _leer_agregados(c.get("agregados")),
+        })
+    return salida
+
+
+def _plan_componentes(prod, pedidos):
+    """Arma los componentes del combo. Los que el garzón no personalizó quedan con el primer producto disponible
+    y sin cambios. Devuelve la lista completa (Completo 1, Completo 2…) ya validada."""
+    grupos = list(prod.componentes.prefetch_related("opciones"))
+    if not grupos:
+        if pedidos:
+            raise ErrorNegocio(f"«{prod.nombre}» no es un combo: no tiene componentes que editar.")
         return []
-    if not isinstance(configuraciones, list) or len(configuraciones) != cantidad:
-        raise ErrorNegocio(f"Debes configurar cada una de las {cantidad} unidades de «{producto.nombre}».")
+    esperados = {(g.pk, p) for g in grupos for p in range(1, g.cantidad + 1)}
+    por_clave = {}
+    for c in pedidos or []:
+        clave = (c["grupo"], c["posicion"])
+        if clave not in esperados:
+            raise ErrorNegocio(f"«{prod.nombre}»: hay un componente que no existe en el combo.")
+        if clave in por_clave:
+            raise ErrorNegocio(f"«{prod.nombre}»: un componente viene repetido.")
+        por_clave[clave] = c
+    plan = []
+    for g in grupos:
+        disponibles = {o.pk: o for o in g.opciones.all() if o.activo}
+        if not disponibles:
+            raise ErrorNegocio(f"El combo «{prod.nombre}» no tiene productos disponibles para «{g.nombre}»: "
+                               "avisa al administrador.")
+        for pos in range(1, g.cantidad + 1):
+            c = por_clave.get((g.pk, pos)) or {"producto": next(iter(disponibles)), "sin": set(), "agregados": []}
+            producto = disponibles.get(c["producto"])
+            if producto is None:
+                raise ErrorNegocio(f"«{prod.nombre}»: ese producto no se puede elegir en «{g.nombre} {pos}».")
+            if not c["sin"] <= {r.insumo_id for r in producto.recetas.all()}:
+                raise ErrorNegocio(f"«{producto.nombre}» no lleva ese ingrediente: no se puede quitar.")
+            plan.append({"grupo": g, "posicion": pos, "producto": producto, "sin": c["sin"], "agregados": c["agregados"]})
+    return plan
 
-    por_id = {componente.pk: componente for componente in componentes}
-    permitidos = {
-        componente.pk: {
-            opcion.pk: opcion for opcion in componente.opciones.filter(activo=True, componentes__isnull=True)
-        }
-        for componente in componentes
-    }
-    resultado = []
-    for combo_indice, seleccion in enumerate(configuraciones):
-        if not isinstance(seleccion, list):
-            raise ErrorNegocio("Los componentes elegidos no son válidos.")
-        contados = {pk: 0 for pk in por_id}
-        for entrada in seleccion:
-            if not isinstance(entrada, dict):
-                raise ErrorNegocio("Los componentes elegidos no son válidos.")
-            try:
-                componente_id = int(entrada["componente"])
-                producto_id = int(entrada["producto"])
-            except (KeyError, TypeError, ValueError):
-                raise ErrorNegocio("Cada componente debe tener un producto elegido.")
-            componente = por_id.get(componente_id)
-            opcion = permitidos.get(componente_id, {}).get(producto_id)
-            if not componente or not opcion:
-                raise ErrorNegocio("El producto elegido no está permitido para ese componente.")
-            contados[componente_id] += 1
-            if contados[componente_id] > componente.cantidad:
-                raise ErrorNegocio("Elegiste más productos de los permitidos para un componente.")
 
-            recetas = {receta.insumo_id: receta for receta in Receta.objects.filter(producto=opcion)}
-            omitidos_raw = entrada.get("omitir", [])
-            if not isinstance(omitidos_raw, list):
-                raise ErrorNegocio("Los ingredientes que quieres quitar no son válidos.")
-            try:
-                omitidos_ids = [int(pk) for pk in omitidos_raw]
-            except (TypeError, ValueError):
-                raise ErrorNegocio("Los ingredientes que quieres quitar no son válidos.")
-            if len(set(omitidos_ids)) != len(omitidos_ids) or any(pk not in recetas for pk in omitidos_ids):
-                raise ErrorNegocio("Solo puedes quitar ingredientes de la receta del producto elegido.")
-
-            insumos_extra_raw = entrada.get("insumos_extra", [])
-            if not isinstance(insumos_extra_raw, list):
-                raise ErrorNegocio("Los ingredientes extra no son válidos.")
-            insumos_extra = []
-            vistos = set()
-            for extra in insumos_extra_raw:
-                try:
-                    insumo_id = int(extra["insumo"])
-                    texto_cantidad = str(extra["cantidad"]).strip()
-                except (KeyError, TypeError, ValueError):
-                    raise ErrorNegocio("Los ingredientes extra no son válidos.")
-                if not _CANTIDAD_EXTRA.match(texto_cantidad):
-                    raise ErrorNegocio("La cantidad de un ingrediente extra debe ser un número válido.")
-                cantidad_extra = Decimal(texto_cantidad.replace(",", "."))
-                if cantidad_extra <= 0 or cantidad_extra > MAX_CANTIDAD_COMBO:
-                    raise ErrorNegocio("La cantidad de un ingrediente extra debe ser mayor que cero y como máximo 99.")
-                if insumo_id in vistos or insumo_id in omitidos_ids:
-                    raise ErrorNegocio("No repitas un ingrediente extra ni agregues uno que quitaste.")
-                insumo = Insumo.objects.filter(pk=insumo_id).first()
-                if not insumo:
-                    raise ErrorNegocio("Hay un ingrediente extra que no existe.")
-                vistos.add(insumo_id)
-                insumos_extra.append((insumo, cantidad_extra))
-
-            agregados_raw = entrada.get("agregados", [])
-            if not isinstance(agregados_raw, list):
-                raise ErrorNegocio("Los agregados extra no son válidos.")
-            agregados = _leer_agregados(agregados_raw)
-            for agregado_raw in agregados_raw:
-                try:
-                    if int(agregado_raw["cantidad"]) < 1:
-                        raise ErrorNegocio("La cantidad de un agregado extra debe ser mayor que cero.")
-                except (KeyError, TypeError, ValueError):
-                    raise ErrorNegocio("Los agregados extra no son válidos.")
-            agregados_objs = Agregado.objects.in_bulk([pk for pk, _ in agregados])
-            if any(not agregados_objs.get(pk) or not agregados_objs[pk].activo for pk, _ in agregados):
-                raise ErrorNegocio("Hay un agregado extra que no existe o está inactivo.")
-            resultado.append({
-                "combo_indice": combo_indice,
-                "componente": componente,
-                "producto": opcion,
-                "posicion": contados[componente_id] - 1,
-                "omitidos": [recetas[pk].insumo for pk in omitidos_ids],
-                "insumos_extra": insumos_extra,
-                "agregados": [(agregados_objs[pk], numero) for pk, numero in agregados],
-            })
-        if any(contados[pk] != componente.cantidad for pk, componente in por_id.items()):
-            raise ErrorNegocio("Elige un producto para cada unidad de cada componente.")
-    return resultado
+def _leer_items(items):
+    """Cada línea trae producto y cantidad y, opcionalmente, «sin» (ingredientes que se quitan en esa línea)
+    y «agregados» propios (cantidad por unidad), por ejemplo: un completo sin palta y con queso extra."""
+    if not isinstance(items, (list, tuple)):
+        raise ErrorNegocio("Datos del pedido no válidos.")
+    lineas = []
+    for i in items:
+        cantidad = int(i["cantidad"])
+        if cantidad <= 0:
+            continue
+        sin = i.get("sin") or []
+        if not isinstance(sin, (list, tuple)):
+            raise ErrorNegocio("Datos de los ingredientes que se quitan no válidos.")
+        quitar = set()
+        for x in sin:
+            texto = str(x).strip()
+            if not _ENTERO.match(texto):
+                raise ErrorNegocio("Hay un ingrediente no válido en el pedido.")
+            quitar.add(int(texto))
+        lineas.append((int(i["producto"]), cantidad, quitar, _leer_agregados(i.get("agregados")),
+                       _leer_componentes(i.get("componentes"))))
+    return lineas
 
 
 @transaction.atomic
@@ -174,24 +167,14 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
     """Guarda el pedido, la comanda y los descuentos de stock en una sola transacción."""
     if canal not in CANALES:
         raise ErrorNegocio("Debes elegir el canal de venta: Local, Retiro o Domicilio.")
-    if not isinstance(items, (list, tuple)):
-        raise ErrorNegocio("Los productos del pedido no son válidos.")
-    items_raw = items
-    items = []
-    for item in items_raw:
-        try:
-            producto_id, cantidad = int(item["producto"]), int(item["cantidad"])
-        except (KeyError, TypeError, ValueError):
-            raise ErrorNegocio("Los productos del pedido no son válidos.")
-        if cantidad < 0 or cantidad > MAX_CANTIDAD_COMBO:
-            raise ErrorNegocio(f"La cantidad por producto debe estar entre 1 y {MAX_CANTIDAD_COMBO}.")
-        if cantidad:
-            items.append((producto_id, cantidad, item.get("configuraciones")))
+    items = _leer_items(items)
     if not items:
         raise ErrorNegocio("El pedido no tiene productos.")
     agregados = _leer_agregados(agregados)
-    extras = Agregado.objects.in_bulk([a for a, _ in agregados])
-    for aid, _ in agregados:
+    ids_agregados = ({a for a, _ in agregados} | {a for _, _, _, propios, _ in items for a, _ in propios}
+                     | {a for _, _, _, _, comps in items for c in (comps or []) for a, _ in c["agregados"]})
+    extras = Agregado.objects.in_bulk(ids_agregados)
+    for aid in ids_agregados:
         extra = extras.get(aid)
         if not extra or not extra.activo:
             raise ErrorNegocio("Hay un agregado que no existe o está inactivo.")
@@ -214,33 +197,30 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
         cliente = Cliente.objects.create(nombre=nombre[:100], telefono=tel, direccion=dire)
         pedido = PedidoDomicilio.objects.create(cliente=cliente, costo_envio=envio, **base)
 
-    productos = Producto.objects.in_bulk([pid for pid, _, _ in items])
-    configuraciones = []
-    for pid, cant, datos_combo in items:
+    productos = Producto.objects.in_bulk([p for p, _, _, _, _ in items])
+    for pid, cant, quitar, propios, comps in items:
         prod = productos.get(pid)
         if not prod or not prod.activo:
             raise ErrorNegocio("Hay un producto que no existe o está inactivo.")
-        configuraciones.append((prod, cant, _leer_configuraciones_combo(prod, cant, datos_combo)))
-    for prod, cant, elecciones in configuraciones:
-        detalle = DetallePedido.objects.create(
-            pedido=pedido, producto=prod, cantidad=cant, precio_unitario=prod.precio)
-        for seleccion in elecciones:
-            eleccion = EleccionComponenteCombo.objects.create(
-                detalle=detalle,
-                componente=seleccion["componente"],
-                producto=seleccion["producto"],
-                combo_indice=seleccion["combo_indice"],
-                posicion=seleccion["posicion"],
-            )
-            eleccion.ingredientes_omitidos.set(seleccion["omitidos"])
-            InsumoExtraComponenteCombo.objects.bulk_create([
-                InsumoExtraComponenteCombo(eleccion=eleccion, insumo=insumo, cantidad=cantidad_extra)
-                for insumo, cantidad_extra in seleccion["insumos_extra"]
-            ])
-            for agregado, cantidad_extra in seleccion["agregados"]:
-                DetalleAgregado.objects.create(
-                    pedido=pedido, agregado=agregado, cantidad=cantidad_extra,
-                    precio_unitario=agregado.precio, eleccion=eleccion)
+        ingredientes = {r.insumo_id for r in prod.recetas.all()}
+        if not quitar <= ingredientes:
+            raise ErrorNegocio(f"«{prod.nombre}» no lleva ese ingrediente: no se puede quitar.")
+        detalle = DetallePedido.objects.create(pedido=pedido, producto=prod, cantidad=cant, precio_unitario=prod.precio)
+        if quitar:
+            detalle.sin_insumos.set(quitar)
+        for aid, por_unidad in propios:      # los agregados de una línea se aplican a cada unidad de esa línea
+            extra = extras[aid]
+            DetalleAgregado.objects.create(pedido=pedido, detalle=detalle, agregado=extra,
+                                           cantidad=por_unidad * cant, precio_unitario=extra.precio)
+        for parte in _plan_componentes(prod, comps):     # combos: cada componente se guarda y se descuenta por separado
+            dc = DetalleComponente.objects.create(detalle=detalle, grupo=parte["grupo"], nombre_grupo=parte["grupo"].nombre,
+                                                  posicion=parte["posicion"], producto=parte["producto"])
+            if parte["sin"]:
+                dc.sin_insumos.set(parte["sin"])
+            for aid, por_unidad in parte["agregados"]:
+                extra = extras[aid]
+                DetalleAgregado.objects.create(pedido=pedido, detalle=detalle, componente=dc, agregado=extra,
+                                               cantidad=por_unidad * cant, precio_unitario=extra.precio)
     for aid, cantidad in agregados:
         extra = extras[aid]
         DetalleAgregado.objects.create(
@@ -254,20 +234,23 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
 
 @transaction.atomic
 def descontar_insumos(pedido_id):
-    """Descuenta las recetas base y las personalizaciones sin permitir stock insuficiente."""
+    """Descuenta insumos de productos y agregados, sin permitir stock insuficiente."""
     pedido = Pedido.objects.get(pk=pedido_id)
     necesarios = {}
-    for detalle in pedido.detalles.select_related("producto"):
+    for detalle in pedido.detalles.select_related("producto").prefetch_related(
+            "sin_insumos", "componentes__producto", "componentes__sin_insumos"):
+        for comp in detalle.componentes.all():       # combos: la receta de cada componente, menos lo que se le quitó
+            sin_comp = {i.pk for i in comp.sin_insumos.all()}
+            for receta in Receta.objects.filter(producto=comp.producto):
+                if receta.insumo_id not in sin_comp:
+                    necesarios[receta.insumo_id] = (
+                        necesarios.get(receta.insumo_id, Decimal(0)) + receta.cantidad_por_unidad * detalle.cantidad)
+        quitados = {i.pk for i in detalle.sin_insumos.all()}
         for receta in Receta.objects.filter(producto=detalle.producto):
+            if receta.insumo_id in quitados:      # «sin palta»: ese insumo NO se descuenta del inventario
+                continue
             necesarios[receta.insumo_id] = (
                 necesarios.get(receta.insumo_id, Decimal(0)) + receta.cantidad_por_unidad * detalle.cantidad)
-        for eleccion in detalle.elecciones.select_related("producto").prefetch_related(
-                "ingredientes_omitidos", "insumos_extra"):
-            omitidos = eleccion.ingredientes_omitidos.values_list("pk", flat=True)
-            for receta in Receta.objects.filter(producto=eleccion.producto).exclude(insumo_id__in=omitidos):
-                necesarios[receta.insumo_id] = necesarios.get(receta.insumo_id, Decimal(0)) + receta.cantidad_por_unidad
-            for extra in eleccion.insumos_extra.all():
-                necesarios[extra.insumo_id] = necesarios.get(extra.insumo_id, Decimal(0)) + extra.cantidad
     for detalle in pedido.agregados.select_related("agregado"):
         for receta in RecetaAgregado.objects.filter(agregado=detalle.agregado):
             necesarios[receta.insumo_id] = (

@@ -74,10 +74,10 @@ No existe el registro público de cuentas: solo el administrador crea usuarios y
 
 | Rol | Pantalla | Qué hace |
 |---|---|---|
-| Garzón (o administrador) | `/garzon/` | Pedido en una pantalla: canal obligatorio (Retiro o Domicilio) → datos → productos y agregados opcionales. Cada componente de un combo se elige y personaliza por unidad; se pueden quitar ingredientes, sumar insumos o agregados. Retiro pide el nombre de quien retira; Domicilio pide nombre, teléfono, dirección y costo de envío. Aviso de "pedido listo" |
+| Garzón (o administrador) | `/garzon/` | Pedido en una pantalla: canal obligatorio (Retiro o Domicilio) → datos → productos y agregados opcionales. Retiro pide el nombre de quien retira; Domicilio pide nombre, teléfono, dirección y costo de envío. Aviso de "pedido listo" |
 | Cocina | `/cocina/` | Comandas por hora de llegada, se actualiza cada 2 s. «Ver detalle» amplía la comanda y muestra qué contiene cada producto y los insumos que usa |
 | Cajero | `/caja/` | Cobro por medio de pago y cierre de caja |
-| Administrador | `/productos/` | CRUD de productos: nombre, precio, detalle, receta y componentes opcionales de combos. Para cada componente se define cuántas unidades lleva y se eligen dinámicamente los productos permitidos; al vender, se descuenta la receta del combo y la de cada opción, ajustada por sus personalizaciones |
+| Administrador | `/productos/` | CRUD de productos: nombre, precio, detalle (qué contiene) y receta (insumos del inventario que se descuentan al vender) |
 | Administrador | `/productos/` → Agregados | CRUD de agregados con precio y receta; el stock se descuenta al venderlos |
 | Administrador | `/inventario/` | Stock, alertas, entradas, ajustes y CRUD de insumos |
 | Administrador | `/reportes/` | Ventas por período, canal, día y medio de pago; ticket promedio; más vendidos |
@@ -121,6 +121,33 @@ Son 71 pruebas. Para correrlas contra PostgreSQL, deja `DATABASE_URL` definida e
 - **Otros:** cabecera anti-clickjacking, `nosniff`, redirección abierta en el login y que un garzón no pueda entregar pedidos de otro.
 
 Para probarlo: `python manage.py test sistema.test_seguridad`. Antes de publicar: `DJANGO_DEBUG=False python manage.py check --deploy`.
+
+## Personalizar un producto del pedido (sin ingredientes y con agregados)
+
+En **Pedidos**, cada línea de la comanda tiene el botón **Personalizar**:
+
+- **Quitar ingredientes:** marca, por ejemplo, «Sin Palta». Ese ingrediente **no se descuenta del inventario** en ese pedido, y el precio no cambia. Solo se pueden quitar ingredientes que están en la receta del producto.
+- **Agregados para ese producto:** suma extras (por unidad del producto). Se cobran y **sí descuentan** sus insumos.
+- Si la línea tiene varias unidades, Personalizar separa **1 unidad** para no alterar las demás. Las unidades idénticas se vuelven a juntar solas.
+- La **cocina** ve en la comanda «SIN palta» y «+ Queso ×2» en la línea correspondiente. Los «Agregados sueltos» siguen existiendo para extras de todo el pedido.
+- Al anular un pedido se repone solo lo que se había descontado (lo quitado nunca se repone).
+
+Requiere `python manage.py migrate` (migración `0006_personalizar_lineas`).
+
+## Combos: cada componente se edita por separado
+
+Un **combo** es un producto formado por componentes. Ejemplo: «Combo 2» = **2 Completos** (a elegir entre italiano y as); un combo de 5 completos se define igual con cantidad 5.
+
+**Para el administrador** (Productos → Nuevo / Editar → sección «3. Componentes del combo»):
+- Nombre del componente (por ejemplo «Completo»), **cuántos lleva** y **qué productos se pueden elegir** en cada uno.
+- El combo tiene su **propio precio**. En su receta deja solo lo que **no** es parte de los componentes (por ejemplo una bebida incluida): la receta del combo se **suma** a la de cada componente, así que si repites ahí el pan y la vienesa se descontarían dos veces. Si tu «Combo 2» ya existe con los insumos de los dos completos en su receta, **conviértelo**: quita esas líneas de la receta y define el componente.
+- Un combo no puede llevar otros combos, y un producto que es opción de un combo no se puede eliminar hasta quitarlo de ahí.
+
+**Para el garzón** (Pedidos): al tocar «Personalizar» en un combo aparece una tarjeta por cada componente («Completo 1 de 2», «Completo 2 de 2»…). Cada una se edita de forma independiente: cambiar el tipo de completo, quitar ingredientes («sin palta») o sumar agregados solo a ese. Lo que se quita no se descuenta del inventario.
+
+**Cocina** ve cada componente con lo suyo: «Completo 1: italiano · SIN palta» y «Completo 2: as · + Queso». Al anular un pedido se repone exactamente lo que se había descontado.
+
+Requiere `python manage.py migrate` (migración `0007_combos_por_componentes`). `python manage.py cargar_datos` crea un «Combo 2» de ejemplo.
 
 ## Si algo falla
 

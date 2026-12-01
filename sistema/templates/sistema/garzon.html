@@ -30,10 +30,10 @@
     </div>
     <div class="bloque">
       <h2 class="paso"><span>3</span>Productos</h2>
-      <p class="ayuda">Toca un producto para agregarlo. Usa + y − en la comanda para cambiar la cantidad.</p>
+      <p class="ayuda">Toca un producto para agregarlo. En la comanda usa «Personalizar» para quitarle ingredientes (por ejemplo, un completo sin palta) o sumarle agregados solo a ese producto.</p>
       <div class="productos" id="productos"></div>
-      <h3>Agregados opcionales</h3>
-      <p class="ayuda">Puedes sumar extras al pedido. También aparecen en la comanda de cocina.</p>
+      <h3>Agregados sueltos</h3>
+      <p class="ayuda">Extras que van con todo el pedido y no con un producto en particular (por ejemplo, una porción de papas). También aparecen en la comanda de cocina.</p>
       <div class="productos" id="agregados"></div>
     </div>
   </section>
@@ -48,20 +48,7 @@
     <p id="error" class="aviso error" hidden></p>
   </aside>
 </div>
-<dialog id="combo-dialog" class="dialogo-combo" aria-labelledby="combo-titulo">
-  <section class="panel">
-    <h2 id="combo-titulo">Personalizar los componentes</h2>
-    <p class="ayuda">Cada unidad se configura por separado. Puedes quitar ingredientes y sumar ingredientes o agregados.</p>
-    <p id="combo-error" class="aviso error" role="alert" hidden></p>
-    <div id="combo-contenido"></div>
-    <div class="en-linea">
-      <button type="button" id="combo-guardar" class="btn primario">Guardar unidad</button>
-      <button type="button" id="combo-cancelar" class="btn">Cancelar</button>
-    </div>
-  </section>
-</dialog>
 {{ productos|json_script:"datos-productos" }}
 {{ agregados|json_script:"datos-agregados" }}
-{{ insumos|json_script:"datos-insumos" }}
 {% endblock %}
 {% block js %}<script src="{% static 'sistema/garzon.js' %}"></script>{% endblock %}
