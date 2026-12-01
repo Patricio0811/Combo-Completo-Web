@@ -43,7 +43,68 @@
   </template>
 </section>
 
+<section class="panel formulario componentes-combo">
+  <h2>3. Componentes del combo (opcional)</h2>
+  <p class="ayuda">Define qué partes trae este producto y qué productos se pueden elegir en cada una. Al tomar el pedido, cada unidad se personaliza por separado.</p>
+  <p class="ayuda">La receta de este producto se descuenta además de la receta de cada opción elegida.</p>
+  {{ componentes.management_form }}
+  {% if componentes.non_form_errors %}<p class="aviso error">{{ componentes.non_form_errors|join:" " }}</p>{% endif %}
+  <div id="filas-componentes">
+    {% for f in componentes %}
+    <fieldset class="fila-componente">
+      {{ f.id }}
+      <div class="fila-datos-componente">
+        <div class="campo-componente">
+          <label for="{{ f.nombre.id_for_label }}">Nombre del componente</label>
+          {{ f.nombre }}
+          {% for e in f.nombre.errors %}<span class="aviso-campo">{{ e }}</span>{% endfor %}
+        </div>
+        <div class="campo-componente">
+          <label for="{{ f.cantidad.id_for_label }}">Cuántos lleva</label>
+          {{ f.cantidad }}
+          {% for e in f.cantidad.errors %}<span class="aviso-campo">{{ e }}</span>{% endfor %}
+        </div>
+      </div>
+      <div class="opciones-componente">
+        <strong>Productos que se pueden elegir</strong>
+        {% if f.opciones.errors %}<span class="aviso-campo">{{ f.opciones.errors|join:" " }}</span>{% endif %}
+        {{ f.opciones }}
+      </div>
+      {% if componentes.can_delete %}
+        <label class="quitar-componente">{{ f.DELETE }} Quitar componente</label>
+      {% endif %}
+    </fieldset>
+    {% endfor %}
+  </div>
+  {% if componentes.empty_form %}
+  <template id="componente-vacio">
+    <fieldset class="fila-componente">
+      {{ componentes.empty_form.id }}
+      <div class="fila-datos-componente">
+        <div class="campo-componente">
+          <label for="{{ componentes.empty_form.nombre.id_for_label }}">Nombre del componente</label>
+          {{ componentes.empty_form.nombre }}
+        </div>
+        <div class="campo-componente">
+          <label for="{{ componentes.empty_form.cantidad.id_for_label }}">Cuántos lleva</label>
+          {{ componentes.empty_form.cantidad }}
+        </div>
+      </div>
+      <div class="opciones-componente">
+        <strong>Productos que se pueden elegir</strong>
+        {{ componentes.empty_form.opciones }}
+      </div>
+      {% if componentes.can_delete %}<label class="quitar-componente">{{ componentes.empty_form.DELETE }} Quitar componente</label>{% endif %}
+    </fieldset>
+  </template>
+  {% endif %}
+  <p><button type="button" id="mas-componentes" class="btn chico">+ Agregar componente</button></p>
+</section>
+
 <div class="en-linea"><button class="btn primario">Guardar producto</button> <a class="btn" href="{{ volver }}">Cancelar</a></div>
 </form>
 {% endblock %}
-{% block js %}<script src="{% static 'sistema/receta.js' %}"></script>{% endblock %}
+{% block js %}
+<script src="{% static 'sistema/receta.js' %}"></script>
+<script src="{% static 'sistema/componentes.js' %}"></script>
+{% endblock %}

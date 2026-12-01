@@ -146,6 +146,8 @@ class CajaYReportesTests(Base):
 
 RECETAS_VACIAS = {"recetas-TOTAL_FORMS": "0", "recetas-INITIAL_FORMS": "0",
                   "recetas-MIN_NUM_FORMS": "0", "recetas-MAX_NUM_FORMS": "1000"}
+COMPONENTES_VACIOS = {"componentes-TOTAL_FORMS": "0", "componentes-INITIAL_FORMS": "0",
+                      "componentes-MIN_NUM_FORMS": "0", "componentes-MAX_NUM_FORMS": "1000"}
 
 
 class CrudRegistroReportesTests(Base):
@@ -159,10 +161,12 @@ class CrudRegistroReportesTests(Base):
         self.client.force_login(self.garzon)
         self.assertEqual(self.client.get(reverse("productos")).status_code, 403)
         self.client.force_login(self.admin)
-        r = self.client.post(reverse("producto_crear"), {"nombre": "Churrasco", "precio": "5000", "activo": "on", **RECETAS_VACIAS})
+        r = self.client.post(reverse("producto_crear"), {"nombre": "Churrasco", "precio": "5000", "activo": "on",
+                                                          **RECETAS_VACIAS, **COMPONENTES_VACIOS})
         self.assertEqual(r.status_code, 302)
         p = Producto.objects.get(nombre="Churrasco")
-        self.client.post(reverse("producto_editar", args=[p.pk]), {"nombre": "Churrasco", "precio": "5500", "activo": "on", **RECETAS_VACIAS})
+        self.client.post(reverse("producto_editar", args=[p.pk]), {"nombre": "Churrasco", "precio": "5500",
+                                                                  "activo": "on", **RECETAS_VACIAS, **COMPONENTES_VACIOS})
         p.refresh_from_db()
         self.assertEqual(p.precio, 5500)
         self.client.post(reverse("producto_eliminar", args=[p.pk]))
@@ -170,7 +174,8 @@ class CrudRegistroReportesTests(Base):
 
     def test_validaciones_producto_e_insumo(self):
         self.client.force_login(self.admin)
-        r = self.client.post(reverse("producto_crear"), {"nombre": "Completo", "precio": "0", **RECETAS_VACIAS})
+        r = self.client.post(reverse("producto_crear"), {"nombre": "Completo", "precio": "0",
+                                                          **RECETAS_VACIAS, **COMPONENTES_VACIOS})
         self.assertContains(r, "Ya existe un producto")
         self.assertContains(r, "mayor que cero")
         r = self.client.post(reverse("insumo_crear"), {"nombre": "Sal", "unidad": "kg", "stock_actual": "-1", "stock_minimo": "0"})
@@ -277,7 +282,8 @@ class ValidacionNumericaTests(Base):
     def test_precio_de_producto_rechaza_notacion_cientifica_y_texto(self):
         self.client.force_login(self.admin)
         for malo in ("1e3", "abc", "35.00", "$500", "1000000000"):
-            r = self.client.post(reverse("producto_crear"), {"nombre": f"P{malo}", "precio": malo, "activo": "on", **RECETAS_VACIAS})
+            r = self.client.post(reverse("producto_crear"), {"nombre": f"P{malo}", "precio": malo, "activo": "on",
+                                                              **RECETAS_VACIAS, **COMPONENTES_VACIOS})
             self.assertEqual(r.status_code, 200, malo)          # vuelve al formulario con error
             self.assertFalse(Producto.objects.filter(nombre=f"P{malo}").exists(), malo)
 
@@ -368,7 +374,8 @@ class ProductoConRecetaTests(Base):
     def _form(self, filas, **extra):
         datos = {"nombre": "Italiano XL", "precio": "4500", "detalle": "Doble vienesa con palta", "activo": "on",
                  "recetas-TOTAL_FORMS": str(len(filas)), "recetas-INITIAL_FORMS": "0",
-                 "recetas-MIN_NUM_FORMS": "0", "recetas-MAX_NUM_FORMS": "1000", **extra}
+                 "recetas-MIN_NUM_FORMS": "0", "recetas-MAX_NUM_FORMS": "1000",
+                 **COMPONENTES_VACIOS, **extra}
         for i, (insumo, cant) in enumerate(filas):
             datos[f"recetas-{i}-insumo"] = insumo
             datos[f"recetas-{i}-cantidad_por_unidad"] = cant

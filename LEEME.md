@@ -74,10 +74,10 @@ No existe el registro público de cuentas: solo el administrador crea usuarios y
 
 | Rol | Pantalla | Qué hace |
 |---|---|---|
-| Garzón (o administrador) | `/garzon/` | Pedido en una pantalla: canal obligatorio (Retiro o Domicilio) → datos → productos y agregados opcionales. Retiro pide el nombre de quien retira; Domicilio pide nombre, teléfono, dirección y costo de envío. Aviso de "pedido listo" |
+| Garzón (o administrador) | `/garzon/` | Pedido en una pantalla: canal obligatorio (Retiro o Domicilio) → datos → productos y agregados opcionales. Cada componente de un combo se elige y personaliza por unidad; se pueden quitar ingredientes, sumar insumos o agregados. Retiro pide el nombre de quien retira; Domicilio pide nombre, teléfono, dirección y costo de envío. Aviso de "pedido listo" |
 | Cocina | `/cocina/` | Comandas por hora de llegada, se actualiza cada 2 s. «Ver detalle» amplía la comanda y muestra qué contiene cada producto y los insumos que usa |
 | Cajero | `/caja/` | Cobro por medio de pago y cierre de caja |
-| Administrador | `/productos/` | CRUD de productos: nombre, precio, detalle (qué contiene) y receta (insumos del inventario que se descuentan al vender) |
+| Administrador | `/productos/` | CRUD de productos: nombre, precio, detalle, receta y componentes opcionales de combos. Para cada componente se define cuántas unidades lleva y se eligen dinámicamente los productos permitidos; al vender, se descuenta la receta del combo y la de cada opción, ajustada por sus personalizaciones |
 | Administrador | `/productos/` → Agregados | CRUD de agregados con precio y receta; el stock se descuenta al venderlos |
 | Administrador | `/inventario/` | Stock, alertas, entradas, ajustes y CRUD de insumos |
 | Administrador | `/reportes/` | Ventas por período, canal, día y medio de pago; ticket promedio; más vendidos |

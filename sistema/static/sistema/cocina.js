@@ -34,6 +34,20 @@
         const det = el("div", "detalle-prod");
         det.append(el("p", "", i.d ? i.d : "Sin detalle cargado para este producto."));
         if (i.ins.length) det.append(el("p", "insumos", "Insumos: " + i.ins.map((x) => `${x.n} ${x.c} ${x.u}`).join(" · ")));
+        (i.componentes || []).forEach((componente) => {
+          const detalle = el("div", "detalle-componente");
+          detalle.append(el("strong", "", `${componente.nombre} · combo ${componente.combo}, unidad ${componente.posicion}: ${componente.producto}`));
+          if (componente.detalle) detalle.append(el("p", "", componente.detalle));
+          const cambios = [
+            ...componente.quitar.map((nombre) => `sin ${nombre}`),
+            ...componente.insumos_extra.map((extra) => `+ ${extra.nombre} ${extra.cantidad} ${extra.unidad}`),
+            ...componente.agregados.map((extra) => `+ ${extra.nombre} × ${extra.cantidad}`),
+          ];
+          if (cambios.length) detalle.append(el("p", "insumos", cambios.join(" · ")));
+          if (componente.ins.length)
+            detalle.append(el("p", "insumos", "Insumos: " + componente.ins.map((x) => `${x.n} ${x.c} ${x.u}`).join(" · ")));
+          det.append(detalle);
+        });
         li.append(det);
       }
       ul.append(li);

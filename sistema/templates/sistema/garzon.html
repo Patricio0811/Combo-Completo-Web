@@ -48,7 +48,20 @@
     <p id="error" class="aviso error" hidden></p>
   </aside>
 </div>
+<dialog id="combo-dialog" class="dialogo-combo" aria-labelledby="combo-titulo">
+  <section class="panel">
+    <h2 id="combo-titulo">Personalizar los componentes</h2>
+    <p class="ayuda">Cada unidad se configura por separado. Puedes quitar ingredientes y sumar ingredientes o agregados.</p>
+    <p id="combo-error" class="aviso error" role="alert" hidden></p>
+    <div id="combo-contenido"></div>
+    <div class="en-linea">
+      <button type="button" id="combo-guardar" class="btn primario">Guardar unidad</button>
+      <button type="button" id="combo-cancelar" class="btn">Cancelar</button>
+    </div>
+  </section>
+</dialog>
 {{ productos|json_script:"datos-productos" }}
 {{ agregados|json_script:"datos-agregados" }}
+{{ insumos|json_script:"datos-insumos" }}
 {% endblock %}
 {% block js %}<script src="{% static 'sistema/garzon.js' %}"></script>{% endblock %}

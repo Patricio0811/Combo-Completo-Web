@@ -9,6 +9,7 @@ from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
 from .forms import InsumoForm, ProductoForm, RecetaFormSet
 from .forms_agregados import AgregadoForm, RecetaAgregadoFormSet
+from .forms_combos import ComponenteComboFormSet
 from .models import Agregado, Insumo, Producto
 from .services import auditar
 
@@ -87,20 +88,38 @@ class _ProductoGuardar(_Crud):
         return RecetaFormSet(data, instance=instance if instance is not None else getattr(self, "object", None),
                              prefix="recetas")
 
+    def _componentes(self, data=None, instance=None):
+        return ComponenteComboFormSet(
+            data, instance=instance if instance is not None else getattr(self, "object", None),
+            prefix="componentes")
+
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
         if "recetas" not in kw:
             ctx["recetas"] = self._recetas(self.request.POST if self.request.method == "POST" else None)
+        if "componentes" not in kw:
+            ctx["componentes"] = self._componentes(
+                self.request.POST if self.request.method == "POST" else None)
         return ctx
 
     def form_valid(self, form):
         recetas = self._recetas(self.request.POST, instance=form.instance)
-        if not recetas.is_valid():
-            return self.render_to_response(self.get_context_data(form=form, recetas=recetas))
-        with transaction.atomic():
-            self.object = form.save()
-            recetas.instance = self.object
-            recetas.save()
+        componentes = self._componentes(self.request.POST, instance=form.instance)
+        recetas_validas = recetas.is_valid()
+        componentes_validos = componentes.is_valid()
+        if not recetas_validas or not componentes_validos:
+            return self.render_to_response(
+                self.get_context_data(form=form, recetas=recetas, componentes=componentes))
+        try:
+            with transaction.atomic():
+                self.object = form.save()
+                recetas.instance = self.object
+                recetas.save()
+                componentes.instance = self.object
+                componentes.save()
+        except ProtectedError:
+            messages.error(self.request, "No se puede quitar ese componente: ya forma parte de pedidos guardados.")
+            return redirect(self.success_url)
         messages.success(self.request, f"Producto guardado: {self.object}.")
         return redirect(self.success_url)
 
