@@ -143,7 +143,7 @@ Un **combo** es un producto formado por componentes. Ejemplo: «Combo 2» = **2 
 - El combo tiene su **propio precio**. En su receta deja solo lo que **no** es parte de los componentes (por ejemplo una bebida incluida): la receta del combo se **suma** a la de cada componente, así que si repites ahí el pan y la vienesa se descontarían dos veces. Si tu «Combo 2» ya existe con los insumos de los dos completos en su receta, **conviértelo**: quita esas líneas de la receta y define el componente.
 - Un combo no puede llevar otros combos, y un producto que es opción de un combo no se puede eliminar hasta quitarlo de ahí.
 
-**Para el garzón** (Pedidos): al tocar «Personalizar» en un combo aparece una tarjeta por cada componente («Completo 1 de 2», «Completo 2 de 2»…). Cada una se edita de forma independiente: cambiar el tipo de completo, quitar ingredientes («sin palta») o sumar agregados solo a ese. Lo que se quita no se descuenta del inventario.
+**Para el garzón** (Pedidos): al tocar «Personalizar» en un combo aparece una tarjeta por cada componente («Completo 1 de 2», «Completo 2 de 2»…). Cada una se edita de forma independiente: cambiar el tipo de completo, quitar ingredientes («sin palta»), sumar insumos del inventario con cantidad o agregar extras solo a ese componente. Los insumos extra se descuentan del stock; lo que se quita no.
 
 **Cocina** ve cada componente con lo suyo: «Completo 1: italiano · SIN palta» y «Completo 2: as · + Queso». Al anular un pedido se repone exactamente lo que se había descontado.
 

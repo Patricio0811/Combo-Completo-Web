@@ -37,6 +37,7 @@
         sub.append(el("span", "comp-nombre", `${p.g} ${p.pos}: ${p.n}`));
         if (p.sin.length) sub.append(el("span", "sin", "SIN " + p.sin.join(", ")));
         p.ag.forEach((a) => sub.append(el("span", "mas", `+ ${a.n}${a.c > 1 ? ` ×${a.c}` : ""}`)));
+        (p.insumos_extra || []).forEach((i) => sub.append(el("span", "mas", `+ ${i.n} ${i.c} ${i.u}`)));
         if (abierta) {
           if (p.d) sub.append(el("p", "ayuda", p.d));
           if (p.ins.length) sub.append(el("p", "insumos", "Insumos: " + p.ins.map((x) => `${x.n} ${x.c} ${x.u}`).join(" · ")));

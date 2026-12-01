@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.contrib.auth.models import AbstractUser
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from .campos import TextoCifrado
@@ -198,6 +199,22 @@ class DetalleComponente(models.Model):
 
     class Meta:
         ordering = ["grupo_id", "posicion", "pk"]
+
+
+class InsumoExtraComponente(models.Model):
+    componente = models.ForeignKey(DetalleComponente, on_delete=models.CASCADE, related_name="insumos_extra")
+    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="extras_componente")
+    cantidad = models.DecimalField(
+        max_digits=10, decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01")), MaxValueValidator(Decimal("99"))],
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["componente", "insumo"], name="extra_comp_insumo_unico"),
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gt=0, cantidad__lte=99), name="extra_comp_cantidad_rango"),
+        ]
 
 
 class DetalleAgregado(models.Model):
