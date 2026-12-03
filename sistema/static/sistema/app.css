@@ -175,8 +175,6 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .check{display:flex;align-items:center;gap:8px;font-weight:600;min-height:40px;cursor:pointer}
 .check input{width:24px;height:24px;min-height:0;flex:0 0 auto}
 .fila-agregado{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:600}
-.editor .fila-agregado select,.editor .fila-agregado input{min-width:0;flex:1}
-.editor .fila-agregado button{flex:0 0 auto}
 /* Cocina: lo que se quita y lo que se agrega, bien visible */
 .ticket .sin{display:block;color:var(--rojo);font-weight:800;font-size:1.15rem;text-transform:uppercase}
 .ticket .mas{display:block;color:var(--verde);font-weight:700;font-size:1.05rem}
@@ -205,3 +203,9 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 /* Cocina: componentes de un combo */
 .ticket .componente-cocina{margin:4px 0 6px 14px;padding-left:10px;border-left:4px solid var(--mostaza);display:grid;gap:1px}
 .ticket .comp-nombre{font-weight:700;font-size:1.1rem}
+
+/* Productos personalizados de un componente de combo */
+.bloque-pers{border-top:2px dashed var(--linea);padding-top:10px;display:grid;gap:8px}
+.pers{border:2px solid var(--tinta);border-radius:var(--radio);padding:12px;margin-bottom:10px;display:grid;gap:10px;background:var(--papel)}
+.lista-pers{display:grid}
+.tabla-ing select,.tabla-ing input{min-width:150px}

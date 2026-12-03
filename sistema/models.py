@@ -1,7 +1,6 @@
 from decimal import Decimal
 
 from django.contrib.auth.models import AbstractUser
-from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from .campos import TextoCifrado
@@ -85,6 +84,31 @@ class ComponenteCombo(models.Model):
 
     def __str__(self):
         return f"{self.cantidad} × {self.nombre} ({self.combo})"
+
+
+class OpcionPersonalizada(models.Model):
+    """Producto que se puede elegir en un componente de combo y que se crea ahí mismo, sin registrarlo en el menú.
+    Ejemplo: en el componente «Plato fuerte», la opción «Churrasco italiano» con sus ingredientes."""
+    componente = models.ForeignKey(ComponenteCombo, on_delete=models.CASCADE, related_name="personalizadas")
+    nombre = models.CharField(max_length=100)
+    detalle = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ["pk"]
+
+    def __str__(self):
+        return self.nombre
+
+
+class IngredienteOpcion(models.Model):
+    """Un ingrediente de una opción personalizada (insumo del inventario y cantidad por unidad)."""
+    opcion = models.ForeignKey(OpcionPersonalizada, on_delete=models.CASCADE, related_name="ingredientes")
+    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="en_opciones")
+    cantidad_por_unidad = models.DecimalField(max_digits=10, decimal_places=3)
+
+    class Meta:
+        unique_together = ("opcion", "insumo")
+        ordering = ["pk"]
 
 
 class Agregado(models.Model):
@@ -194,27 +218,14 @@ class DetalleComponente(models.Model):
     grupo = models.ForeignKey(ComponenteCombo, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     nombre_grupo = models.CharField(max_length=60)          # copia, para que el historial no cambie si se edita el combo
     posicion = models.PositiveSmallIntegerField()
-    producto = models.ForeignKey(Producto, on_delete=models.PROTECT, related_name="+")
+    # Lo elegido es un producto registrado (producto) o una opción personalizada del combo (opcion); uno de los dos.
+    producto = models.ForeignKey(Producto, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    opcion = models.ForeignKey(OpcionPersonalizada, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    nombre_elegido = models.CharField(max_length=100, blank=True)   # copia del nombre, para el historial
     sin_insumos = models.ManyToManyField(Insumo, blank=True, related_name="quitado_en_componentes")
 
     class Meta:
         ordering = ["grupo_id", "posicion", "pk"]
-
-
-class InsumoExtraComponente(models.Model):
-    componente = models.ForeignKey(DetalleComponente, on_delete=models.CASCADE, related_name="insumos_extra")
-    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="extras_componente")
-    cantidad = models.DecimalField(
-        max_digits=10, decimal_places=2,
-        validators=[MinValueValidator(Decimal("0.01")), MaxValueValidator(Decimal("99"))],
-    )
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=["componente", "insumo"], name="extra_comp_insumo_unico"),
-            models.CheckConstraint(
-                condition=models.Q(cantidad__gt=0, cantidad__lte=99), name="extra_comp_cantidad_rango"),
-        ]
 
 
 class DetalleAgregado(models.Model):

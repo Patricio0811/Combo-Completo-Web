@@ -45,22 +45,23 @@ def garzon(request):
         return [{"id": r.insumo_id, "nombre": r.insumo.nombre} for r in prod.recetas.all()]
 
     def _componentes(prod):
-        """Combos: grupos («2 × Completo») con los productos que se pueden elegir y sus ingredientes."""
+        """Combos: grupos («2 × Completo») con lo que se puede elegir en cada uno (productos registrados "p" y
+        productos personalizados "o") y los ingredientes de cada opción. Mismo orden que usa el servidor."""
         return [{"id": g.pk, "nombre": g.nombre, "cantidad": g.cantidad,
-                 "opciones": [{"id": o.pk, "nombre": o.nombre, "ingredientes": _ingredientes(o)}
-                              for o in g.opciones.all() if o.activo]}
+                 "opciones": [{"tipo": tipo, "id": o.pk, "nombre": o.nombre,
+                               "ingredientes": ([{"id": r.insumo_id, "nombre": r.insumo.nombre} for r in o.recetas.all()] if tipo == "p"
+                                                else [{"id": i.insumo_id, "nombre": i.insumo.nombre} for i in o.ingredientes.all()])}
+                              for tipo, o in services.opciones_de(g)]}
                 for g in prod.componentes.all()]
 
     productos = [{"id": p.pk, "nombre": p.nombre, "precio": int(p.precio), "ingredientes": _ingredientes(p),
                   "componentes": _componentes(p)}
                  for p in Producto.objects.filter(activo=True).prefetch_related(
-                     "recetas__insumo", "componentes__opciones__recetas__insumo")]
+                     "recetas__insumo", "componentes__opciones__recetas__insumo",
+                     "componentes__personalizadas__ingredientes__insumo")]
     agregados = [{"id": a.pk, "nombre": a.nombre, "precio": int(a.precio)}
                  for a in Agregado.objects.filter(activo=True)]
-    insumos = [{"id": i.pk, "nombre": i.nombre, "unidad": i.unidad} for i in Insumo.objects.order_by("nombre")]
-    return render(request, "sistema/garzon.html", {
-        "productos": productos, "agregados": agregados, "insumos": insumos,
-    })
+    return render(request, "sistema/garzon.html", {"productos": productos, "agregados": agregados})
 
 
 @rol_requerido("garzon", api=True)
@@ -109,17 +110,15 @@ def _cantidad(x):
 def _componente_comanda(c, cantidad_linea):
     """Un componente de un combo (por ejemplo «Completo 2»): qué producto es, qué se le quita y qué se le agrega."""
     quitados = {i.pk: i.nombre for i in c.sin_insumos.all()}
+    origen = c.producto if c.producto_id else c.opcion          # producto registrado u opción personalizada
+    lineas = (c.producto.recetas.all() if c.producto_id else c.opcion.ingredientes.all() if c.opcion_id else [])
     return {
-        "g": c.nombre_grupo, "pos": c.posicion, "n": c.producto.nombre, "d": c.producto.detalle,
+        "g": c.nombre_grupo, "pos": c.posicion, "n": c.nombre_elegido or (origen.nombre if origen else ""),
+        "d": origen.detalle if origen else "",
         "sin": sorted(quitados.values()),
         "ag": [{"n": a.agregado.nombre, "c": a.cantidad} for a in c.agregados_componente.all()],
-        "insumos_extra": [{
-            "n": extra.insumo.nombre,
-            "c": _cantidad(extra.cantidad * cantidad_linea),
-            "u": extra.insumo.unidad,
-        } for extra in c.insumos_extra.all()],
         "ins": [{"n": r.insumo.nombre, "c": _cantidad(r.cantidad_por_unidad * cantidad_linea), "u": r.insumo.unidad}
-                for r in c.producto.recetas.all() if r.insumo_id not in quitados],
+                for r in lineas if r.insumo_id not in quitados],
     }
 
 
@@ -155,8 +154,8 @@ def api_comandas(request):
                 .prefetch_related("pedido__detalles__producto__recetas__insumo", "pedido__detalles__sin_insumos",
                                   "pedido__detalles__agregados_linea__agregado",
                                   "pedido__detalles__componentes__producto__recetas__insumo",
+                                  "pedido__detalles__componentes__opcion__ingredientes__insumo",
                                   "pedido__detalles__componentes__sin_insumos",
-                                  "pedido__detalles__componentes__insumos_extra__insumo",
                                   "pedido__detalles__componentes__agregados_componente__agregado",
                                   "pedido__agregados__agregado__recetas__insumo").order_by("hora_llegada"))
     ahora = timezone.now()

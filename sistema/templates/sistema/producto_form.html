@@ -45,34 +45,50 @@
 
 <section class="panel formulario componentes">
   <h2>3. Componentes del combo (opcional)</h2>
-  <p class="ayuda">Úsalo si este producto es un combo. Ejemplo: «Combo 2» lleva <b>2 Completos</b> y se puede elegir el italiano o el as. Al tomar el pedido, <b>cada completo se edita por separado</b> (sin palta, agregados, otro tipo de completo). Un combo de 5 completos se define igual: cantidad 5.</p>
-  <p class="ayuda"><b>Importante:</b> si defines componentes, en la receta de arriba deja solo lo que <b>no</b> es parte de esos productos (por ejemplo, una bebida incluida). La receta del combo se suma a la de cada componente, y así evitas descontar dos veces.</p>
+  <p class="ayuda">Úsalo si este producto es un combo. Ejemplo: «Combo 2» lleva <b>2 Completos</b>. En cada componente defines <b>qué se puede elegir</b>: productos ya registrados (casillas) y/o <b>productos personalizados que creas aquí mismo</b>, con sus ingredientes. Al tomar el pedido, <b>cada unidad se edita por separado</b> (cambiar de opción, quitar la palta o el tomate, agregar extras).</p>
+  <p class="ayuda"><b>Importante:</b> si defines componentes, en la receta de arriba deja solo lo que <b>no</b> es parte de ellos (por ejemplo, una bebida incluida). La receta del combo se suma a la de cada componente, y así evitas descontar dos veces.</p>
   {{ componentes.management_form }}
   {% if componentes.non_form_errors %}<p class="aviso error">{{ componentes.non_form_errors|join:" " }}</p>{% endif %}
   <div id="filas-componentes">
   {% for f in componentes %}
-    <div class="componente">
+    <div class="componente" data-prefix="{{ f.prefix }}">
       {{ f.id }}
+      {% for e in f.non_field_errors %}<p class="aviso error">{{ e }}</p>{% endfor %}
       <div class="fila-comp">
         <div class="campo"><label for="{{ f.nombre.id_for_label }}">{{ f.nombre.label }}</label>{{ f.nombre }}{% for e in f.nombre.errors %}<span class="aviso-campo">{{ e }}</span>{% endfor %}</div>
         <div class="campo"><label for="{{ f.cantidad.id_for_label }}">{{ f.cantidad.label }}</label>{{ f.cantidad }}{% for e in f.cantidad.errors %}<span class="aviso-campo">{{ e }}</span>{% endfor %}</div>
       </div>
-      <div class="campo"><label>{{ f.opciones.label }}</label>{{ f.opciones }}{% for e in f.opciones.errors %}<span class="aviso-campo">{{ e }}</span>{% endfor %}</div>
+      <div class="campo"><label>{{ f.opciones.label }} (opcional)</label>{{ f.opciones }}{% for e in f.opciones.errors %}<span class="aviso-campo">{{ e }}</span>{% endfor %}</div>
+      <div class="bloque-pers">
+        <h3>Productos personalizados (los creas aquí)</h3>
+        <p class="ayuda">Ejemplo: «Churrasco italiano» con pan, churrasco, palta, tomate y mayonesa. Al tomar el pedido se podrá quitar cualquiera de esos ingredientes (por ejemplo, sin palta) y lo quitado no se descuenta del inventario.</p>
+        <div class="lista-pers" data-siguiente="{{ f.siguiente_pers }}">
+          {% for fila in f.filas_personalizadas %}{% include "sistema/_opcion_personalizada.html" with base=f.prefix %}{% endfor %}
+        </div>
+        <button type="button" class="btn chico" data-accion="pers">+ Crear producto personalizado</button>
+      </div>
       {% if componentes.can_delete and f.instance.pk %}<label class="quitar">{{ f.DELETE }} Quitar este componente</label>{% endif %}
     </div>
   {% endfor %}
   </div>
   <p><button type="button" id="mas-componentes" class="btn chico">+ Agregar componente</button></p>
   <template id="componente-vacio">
-    <div class="componente">
+    <div class="componente" data-prefix="{{ componentes.empty_form.prefix }}">
       {{ componentes.empty_form.id }}
       <div class="fila-comp">
         <div class="campo"><label>{{ componentes.empty_form.nombre.label }}</label>{{ componentes.empty_form.nombre }}</div>
         <div class="campo"><label>{{ componentes.empty_form.cantidad.label }}</label>{{ componentes.empty_form.cantidad }}</div>
       </div>
-      <div class="campo"><label>{{ componentes.empty_form.opciones.label }}</label>{{ componentes.empty_form.opciones }}</div>
+      <div class="campo"><label>{{ componentes.empty_form.opciones.label }} (opcional)</label>{{ componentes.empty_form.opciones }}</div>
+      <div class="bloque-pers">
+        <h3>Productos personalizados (los creas aquí)</h3>
+        <p class="ayuda">Ejemplo: «Churrasco italiano» con pan, churrasco, palta, tomate y mayonesa.</p>
+        <div class="lista-pers" data-siguiente="0"></div>
+        <button type="button" class="btn chico" data-accion="pers">+ Crear producto personalizado</button>
+      </div>
     </div>
   </template>
+  <template id="insumos-opciones">{% for i in insumos %}<option value="{{ i.pk }}">{{ i.nombre }} ({{ i.unidad }})</option>{% endfor %}</template>
 </section>
 
 <div class="en-linea"><button class="btn primario">Guardar producto</button> <a class="btn" href="{{ volver }}">Cancelar</a></div>

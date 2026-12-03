@@ -68,7 +68,8 @@ class ProductoLista(SoloAdminMixin, ListView):
 
     def get_queryset(self):
         return (Producto.objects.annotate(n_insumos=Count("recetas"))
-                .prefetch_related("recetas__insumo", "componentes__opciones").order_by("-activo", "nombre"))
+                .prefetch_related("recetas__insumo", "componentes__opciones", "componentes__personalizadas")
+                .order_by("-activo", "nombre"))
 
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
@@ -98,6 +99,7 @@ class _ProductoGuardar(_Crud):
             ctx["recetas"] = self._recetas(enviado)
         if "componentes" not in kw:
             ctx["componentes"] = self._componentes(enviado)
+        ctx["insumos"] = Insumo.objects.all()      # para elegir los ingredientes de un producto personalizado
         return ctx
 
     def form_valid(self, form):

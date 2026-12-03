@@ -143,11 +143,23 @@ Un **combo** es un producto formado por componentes. Ejemplo: «Combo 2» = **2 
 - El combo tiene su **propio precio**. En su receta deja solo lo que **no** es parte de los componentes (por ejemplo una bebida incluida): la receta del combo se **suma** a la de cada componente, así que si repites ahí el pan y la vienesa se descontarían dos veces. Si tu «Combo 2» ya existe con los insumos de los dos completos en su receta, **conviértelo**: quita esas líneas de la receta y define el componente.
 - Un combo no puede llevar otros combos, y un producto que es opción de un combo no se puede eliminar hasta quitarlo de ahí.
 
-**Para el garzón** (Pedidos): al tocar «Personalizar» en un combo aparece una tarjeta por cada componente («Completo 1 de 2», «Completo 2 de 2»…). Cada una se edita de forma independiente: cambiar el tipo de completo, quitar ingredientes («sin palta»), sumar insumos del inventario con cantidad o agregar extras solo a ese componente. Los insumos extra se descuentan del stock; lo que se quita no.
+**Para el garzón** (Pedidos): al tocar «Personalizar» en un combo aparece una tarjeta por cada componente («Completo 1 de 2», «Completo 2 de 2»…). Cada una se edita de forma independiente: cambiar el tipo de completo, quitar ingredientes («sin palta») o sumar agregados solo a ese. Lo que se quita no se descuenta del inventario.
 
 **Cocina** ve cada componente con lo suyo: «Completo 1: italiano · SIN palta» y «Completo 2: as · + Queso». Al anular un pedido se repone exactamente lo que se había descontado.
 
-Requiere `python manage.py migrate` (migración `0007_combos_por_componentes`). `python manage.py cargar_datos` crea un «Combo 2» de ejemplo.
+Requiere `python manage.py migrate` (migración `0007_combos_por_componentes`).
+
+### Productos personalizados dentro de un componente
+
+En cada componente del combo, además de marcar productos **ya registrados**, puedes **crear aquí mismo** los productos que se pueden elegir, sin registrarlos en el menú: con el botón **«+ Crear producto personalizado»** escribes su nombre, un detalle opcional y sus **ingredientes** (insumo del inventario y cantidad por unidad). Ejemplo: componente «Plato» con la opción «Churrasco italiano» = pan 1, churrasco 0,1, palta 0,05, tomate 0,04, mayonesa 0,02.
+
+- Un componente puede mezclar productos registrados y personalizados. Debe tener al menos una opción.
+- Al tomar el pedido, el garzón elige la opción de cada unidad y puede **quitarle ingredientes** (por ejemplo «Sin palta» o «Sin tomate»); lo quitado **no se descuenta** del inventario. Los agregados también funcionan en ellos.
+- Las cantidades solo admiten números mayores que cero, con hasta 3 decimales. Un mismo insumo no puede repetirse dentro de un producto.
+- Si después quitas un producto personalizado o lo editas, los pedidos antiguos conservan el nombre de lo que se eligió.
+- Un insumo usado por un producto personalizado no se puede eliminar mientras lo use.
+
+Requiere también la migración `0008_opciones_personalizadas`. `python manage.py cargar_datos` crea un «Combo 2» de ejemplo.
 
 ## Si algo falla
 
