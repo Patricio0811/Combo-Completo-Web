@@ -296,7 +296,7 @@ class AdministracionDeCombosTests(CombosBase):
         self.assertIn("2 × Completo", lista)
         self.assertIn("Combo", lista)
         form = self.client.get(reverse("producto_editar", args=[self.combo.pk])).content.decode()
-        for esperado in ("Componentes del combo", "componentes-TOTAL_FORMS", "Productos que se pueden elegir", "mas-componentes"):
+        for esperado in ("Componentes del combo", "componentes-TOTAL_FORMS", "Productos ya registrados que se pueden elegir", "Productos personalizados", "mas-componentes"):
             self.assertIn(esperado, form)
 
 

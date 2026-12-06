@@ -55,9 +55,14 @@ def garzon(request):
                 for g in prod.componentes.all()]
 
     productos = [{"id": p.pk, "nombre": p.nombre, "precio": int(p.precio), "ingredientes": _ingredientes(p),
+<<<<<<< HEAD
                   "componentes": _componentes(p), "categoria": p.categoria.nombre if p.categoria_id else ""}
                  for p in Producto.objects.filter(activo=True).select_related("categoria").order_by(
                      F("categoria__orden").asc(nulls_last=True), "categoria__nombre", "nombre").prefetch_related(
+=======
+                  "componentes": _componentes(p)}
+                 for p in Producto.objects.filter(activo=True).prefetch_related(
+>>>>>>> f62b991b2b055fb2647a41e9f1201f77d3019a1f
                      "recetas__insumo", "componentes__opciones__recetas__insumo",
                      "componentes__personalizadas__ingredientes__insumo")]
     agregados = [{"id": a.pk, "nombre": a.nombre, "precio": int(a.precio)}

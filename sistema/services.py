@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import Sum
 
 from .models import (
-    DetalleComponente,
+    DetalleComponente, IngredienteOpcion,
     Agregado, AlertaStock, CierreCaja, Cliente, Comanda, DetalleAgregado, DetallePedido, Insumo,
     MovimientoInventario, Pago, Pedido, PedidoDomicilio, PedidoLocal,
     PedidoRetiro, Producto, Receta, RecetaAgregado, RegistroAuditoria,
@@ -94,20 +94,36 @@ def _leer_componentes(lista):
     for c in lista:
         if not isinstance(c, dict):
             raise ErrorNegocio("Datos de los componentes del combo no válidos.")
+        producto, opcion = c.get("producto"), c.get("opcion")
+        if (producto is None) == (opcion is None):
+            raise ErrorNegocio("Cada componente debe llevar un producto o una opción personalizada (solo uno).")
         salida.append({
             "grupo": _id_valido(c.get("grupo"), "Componente del combo no válido."),
             "posicion": _id_valido(c.get("posicion"), "Componente del combo no válido."),
-            "producto": _id_valido(c.get("producto"), "Producto de un componente no válido."),
+            "producto": _id_valido(producto, "Producto de un componente no válido.") if producto is not None else None,
+            "opcion": _id_valido(opcion, "Opción de un componente no válida.") if opcion is not None else None,
             "sin": _leer_ids(c.get("sin"), "Hay un ingrediente no válido en el pedido."),
             "agregados": _leer_agregados(c.get("agregados")),
         })
     return salida
 
 
+def opciones_de(grupo):
+    """Todo lo que se puede elegir en un componente, en el mismo orden que ve el garzón: primero los productos
+    registrados (activos, por nombre) y después los personalizados (en el orden en que se crearon).
+    Devuelve [("p", Producto) | ("o", OpcionPersonalizada)]."""
+    return ([("p", o) for o in grupo.opciones.all() if o.activo] + [("o", o) for o in grupo.personalizadas.all()])
+
+
+def ingredientes_de(tipo, obj):
+    """Ids de los insumos que lleva un producto registrado o una opción personalizada."""
+    return {r.insumo_id for r in (obj.recetas.all() if tipo == "p" else obj.ingredientes.all())}
+
+
 def _plan_componentes(prod, pedidos):
-    """Arma los componentes del combo. Los que el garzón no personalizó quedan con el primer producto disponible
+    """Arma los componentes del combo. Los que el garzón no personalizó quedan con la primera opción disponible
     y sin cambios. Devuelve la lista completa (Completo 1, Completo 2…) ya validada."""
-    grupos = list(prod.componentes.prefetch_related("opciones"))
+    grupos = list(prod.componentes.prefetch_related("opciones__recetas", "personalizadas__ingredientes"))
     if not grupos:
         if pedidos:
             raise ErrorNegocio(f"«{prod.nombre}» no es un combo: no tiene componentes que editar.")
@@ -123,18 +139,25 @@ def _plan_componentes(prod, pedidos):
         por_clave[clave] = c
     plan = []
     for g in grupos:
-        disponibles = {o.pk: o for o in g.opciones.all() if o.activo}
+        disponibles = opciones_de(g)
         if not disponibles:
             raise ErrorNegocio(f"El combo «{prod.nombre}» no tiene productos disponibles para «{g.nombre}»: "
                                "avisa al administrador.")
+        por_eleccion = {(tipo, obj.pk): (tipo, obj) for tipo, obj in disponibles}
         for pos in range(1, g.cantidad + 1):
-            c = por_clave.get((g.pk, pos)) or {"producto": next(iter(disponibles)), "sin": set(), "agregados": []}
-            producto = disponibles.get(c["producto"])
-            if producto is None:
-                raise ErrorNegocio(f"«{prod.nombre}»: ese producto no se puede elegir en «{g.nombre} {pos}».")
-            if not c["sin"] <= {r.insumo_id for r in producto.recetas.all()}:
-                raise ErrorNegocio(f"«{producto.nombre}» no lleva ese ingrediente: no se puede quitar.")
-            plan.append({"grupo": g, "posicion": pos, "producto": producto, "sin": c["sin"], "agregados": c["agregados"]})
+            c = por_clave.get((g.pk, pos))
+            if c is None:
+                tipo, obj = disponibles[0]
+                c = {"sin": set(), "agregados": []}
+            else:
+                clave = ("p", c["producto"]) if c["producto"] is not None else ("o", c["opcion"])
+                if clave not in por_eleccion:
+                    raise ErrorNegocio(f"«{prod.nombre}»: eso no se puede elegir en «{g.nombre} {pos}».")
+                tipo, obj = por_eleccion[clave]
+            if not c["sin"] <= ingredientes_de(tipo, obj):
+                raise ErrorNegocio(f"«{obj.nombre}» no lleva ese ingrediente: no se puede quitar.")
+            plan.append({"grupo": g, "posicion": pos, "producto": obj if tipo == "p" else None,
+                         "opcion": obj if tipo == "o" else None, "sin": c["sin"], "agregados": c["agregados"]})
     return plan
 
 
@@ -213,8 +236,10 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
             DetalleAgregado.objects.create(pedido=pedido, detalle=detalle, agregado=extra,
                                            cantidad=por_unidad * cant, precio_unitario=extra.precio)
         for parte in _plan_componentes(prod, comps):     # combos: cada componente se guarda y se descuenta por separado
+            elegido = parte["producto"] or parte["opcion"]
             dc = DetalleComponente.objects.create(detalle=detalle, grupo=parte["grupo"], nombre_grupo=parte["grupo"].nombre,
-                                                  posicion=parte["posicion"], producto=parte["producto"])
+                                                  posicion=parte["posicion"], producto=parte["producto"],
+                                                  opcion=parte["opcion"], nombre_elegido=elegido.nombre)
             if parte["sin"]:
                 dc.sin_insumos.set(parte["sin"])
             for aid, por_unidad in parte["agregados"]:
@@ -241,7 +266,9 @@ def descontar_insumos(pedido_id):
             "sin_insumos", "componentes__producto", "componentes__sin_insumos"):
         for comp in detalle.componentes.all():       # combos: la receta de cada componente, menos lo que se le quitó
             sin_comp = {i.pk for i in comp.sin_insumos.all()}
-            for receta in Receta.objects.filter(producto=comp.producto):
+            lineas = (Receta.objects.filter(producto_id=comp.producto_id) if comp.producto_id
+                      else IngredienteOpcion.objects.filter(opcion_id=comp.opcion_id) if comp.opcion_id else [])
+            for receta in lineas:
                 if receta.insumo_id not in sin_comp:
                     necesarios[receta.insumo_id] = (
                         necesarios.get(receta.insumo_id, Decimal(0)) + receta.cantidad_por_unidad * detalle.cantidad)

@@ -3,7 +3,11 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 
+<<<<<<< HEAD
 from sistema.models import Categoria, ComponenteCombo, IngredienteOpcion, OpcionPersonalizada, Agregado, Insumo, Producto, Receta, RecetaAgregado, Usuario
+=======
+from sistema.models import ComponenteCombo, IngredienteOpcion, OpcionPersonalizada, Agregado, Insumo, Producto, Receta, RecetaAgregado, Usuario
+>>>>>>> f62b991b2b055fb2647a41e9f1201f77d3019a1f
 
 USUARIOS = [("cocina", "Cocina de prueba"), ("admin", "Administrador de prueba")]
 INSUMOS = {"Pan de completo": ("un", 100, 20), "Vienesa": ("un", 100, 20), "Palta": ("kg", 8, 2),

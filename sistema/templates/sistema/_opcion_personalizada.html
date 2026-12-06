@@ -1,0 +1,23 @@
+<div class="pers" data-base="{{ base }}-pers-{{ fila.j }}">
+  <input type="hidden" name="{{ base }}-pers-{{ fila.j }}-id" value="{{ fila.id }}">
+  <div class="fila-comp">
+    <div class="campo"><label>Nombre del producto <input name="{{ base }}-pers-{{ fila.j }}-nombre" maxlength="100" value="{{ fila.nombre }}" placeholder="Ej: Churrasco italiano"></label></div>
+    <div class="campo"><label>Detalle (opcional) <input name="{{ base }}-pers-{{ fila.j }}-detalle" maxlength="500" value="{{ fila.detalle }}" placeholder="Lo verá la cocina"></label></div>
+  </div>
+  <div class="tabla-w"><table class="tabla-ing">
+    <thead><tr><th>Ingrediente (insumo del inventario)</th><th>Cantidad por unidad</th><th></th></tr></thead>
+    <tbody>
+    {% for ing in fila.ingredientes %}
+      <tr>
+        <td><select name="{{ base }}-pers-{{ fila.j }}-ing_insumo" aria-label="Insumo"><option value="">— Elige un insumo —</option>{% for i in insumos %}<option value="{{ i.pk }}"{% if i.pk|stringformat:"s" == ing.insumo %} selected{% endif %}>{{ i.nombre }} ({{ i.unidad }})</option>{% endfor %}</select></td>
+        <td><input name="{{ base }}-pers-{{ fila.j }}-ing_cantidad" data-tipo="decimal" inputmode="decimal" maxlength="10" value="{{ ing.cantidad }}" placeholder="Ej: 0,05" aria-label="Cantidad"></td>
+        <td><button type="button" class="btn chico peligro" data-accion="quitar-ing">Quitar</button></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="en-linea">
+    <button type="button" class="btn chico" data-accion="ing">+ Agregar ingrediente</button>
+    <button type="button" class="btn chico peligro" data-accion="quitar-pers">Quitar este producto</button>
+  </div>
+</div>

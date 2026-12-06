@@ -51,5 +51,6 @@
 </div>
 {{ productos|json_script:"datos-productos" }}
 {{ agregados|json_script:"datos-agregados" }}
+{{ insumos|json_script:"datos-insumos" }}
 {% endblock %}
 {% block js %}<script src="{% static 'sistema/garzon.js' %}"></script>{% endblock %}

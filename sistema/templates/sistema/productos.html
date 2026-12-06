@@ -2,6 +2,7 @@
 {% load sistema_extras %}
 {% block titulo %}Productos · El Combo Completo{% endblock %}
 {% block contenido %}
+<<<<<<< HEAD
 <header class="encabezado"><h1>Productos</h1><p class="guia">Los productos están agrupados por categoría (tipo de producto). Los activos aparecen en la pantalla del garzón, también agrupados. Cambia la categoría de un producto con «Mover» o desde Editar. En «Insumos que usa» ves qué ingredientes del inventario se descuentan al vender cada producto.</p></header>
 <p class="en-linea"><a class="btn primario" href="{% url 'producto_crear' %}">Nuevo producto</a> <a class="btn" href="{% url 'categoria_crear' %}">Nueva categoría</a></p>
 {% if grupos or sin_categoria %}
@@ -37,5 +38,19 @@
     {% empty %}<tr><td colspan="4" class="vacio">Aún no hay categorías. Crea la primera con «Nueva categoría».</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
+=======
+<header class="encabezado"><h1>Productos</h1><p class="guia">Los productos activos aparecen en la pantalla del garzón. En «Insumos que usa» ves qué ingredientes del inventario se descuentan al vender cada producto.</p></header>
+<p><a class="btn primario" href="{% url 'producto_crear' %}">Nuevo producto</a></p>
+<div class="tabla-w"><table>
+  <thead><tr><th>Producto</th><th>Detalle</th><th class="num">Precio</th><th>Insumos que usa</th><th>Estado</th><th></th></tr></thead>
+  <tbody>{% for p in productos %}
+  <tr><td>{{ p.nombre }}{% if p.componentes.all %}<br><span class="etq combo">Combo</span>{% endif %}</td><td>{{ p.detalle|default:"—"|truncatechars:60 }}{% for g in p.componentes.all %}<br><small>{{ g.cantidad }} × {{ g.nombre }}: {% for o in g.opciones.all %}{{ o.nombre }}{% if not forloop.last or g.personalizadas.all %} / {% endif %}{% endfor %}{% for o in g.personalizadas.all %}{{ o.nombre }} (a mano){% if not forloop.last %} / {% endif %}{% endfor %}</small>{% endfor %}</td><td class="num">${{ p.precio|clp }}</td>
+    <td>{% for r in p.recetas.all %}{{ r.insumo.nombre }} ({{ r.cantidad_por_unidad|floatformat:"-3" }} {{ r.insumo.unidad }}){% if not forloop.last %}, {% endif %}{% empty %}<span class="mal">Ninguno: no descuenta stock</span>{% endfor %}</td>
+    <td>{% if p.activo %}<span class="etq bien">Activo</span>{% else %}<span class="etq mal">Inactivo</span>{% endif %}</td>
+    <td><a class="btn chico" href="{% url 'producto_editar' p.pk %}">Editar</a>
+        <a class="btn chico peligro" href="{% url 'producto_eliminar' p.pk %}">Eliminar</a></td></tr>
+  {% empty %}<tr><td colspan="6" class="vacio">No hay productos. Crea el primero con «Nuevo producto».</td></tr>{% endfor %}</tbody>
+</table></div>
+>>>>>>> f62b991b2b055fb2647a41e9f1201f77d3019a1f
 {% include "sistema/_agregados.html" %}
 {% endblock %}

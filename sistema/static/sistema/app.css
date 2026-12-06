@@ -209,6 +209,7 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .pers{border:2px solid var(--tinta);border-radius:var(--radio);padding:12px;margin-bottom:10px;display:grid;gap:10px;background:var(--papel)}
 .lista-pers{display:grid}
 .tabla-ing select,.tabla-ing input{min-width:150px}
+<<<<<<< HEAD
 
 /* Productos agrupados por categoría */
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
@@ -219,3 +220,5 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .categorias-panel{margin-top:26px}
 .categorias{display:grid;gap:18px}
 .categoria h3{margin:0 0 8px;padding-bottom:4px;border-bottom:3px solid var(--tinta);font:700 1.1rem var(--ticket)}
+=======
+>>>>>>> f62b991b2b055fb2647a41e9f1201f77d3019a1f
