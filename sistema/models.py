@@ -63,8 +63,8 @@ class Insumo(models.Model):
     """El stock se controla por Insumo (ingrediente), no por Producto."""
     nombre = models.CharField(max_length=100)
     unidad = models.CharField(max_length=20, default="un")
-    stock_actual = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    stock_minimo = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    stock_actual = models.DecimalField(max_digits=13, decimal_places=3, default=0)
+    stock_minimo = models.DecimalField(max_digits=13, decimal_places=3, default=0)
 
     class Meta:
         ordering = ["nombre"]
@@ -281,7 +281,7 @@ class MovimientoInventario(models.Model):
 
     insumo = models.ForeignKey(Insumo, on_delete=models.CASCADE, related_name="movimientos")
     tipo = models.CharField(max_length=10, choices=Tipo.choices)
-    cantidad = models.DecimalField(max_digits=12, decimal_places=2)
+    cantidad = models.DecimalField(max_digits=13, decimal_places=3)
     fecha_hora = models.DateTimeField(auto_now_add=True)
     pedido = models.ForeignKey(Pedido, null=True, blank=True, on_delete=models.SET_NULL)
 

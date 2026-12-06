@@ -8,7 +8,8 @@ from django.core.exceptions import ValidationError
 from .models import Categoria, ComponenteCombo, IngredienteOpcion, Insumo, OpcionPersonalizada, Producto, Receta
 
 _ENTERO = re.compile(r"^\d{1,9}$")
-_DECIMAL = re.compile(r"^\d{1,9}([.,]\d{1,2})?$")
+# Stock: hasta 3 decimales con coma. Con punto solo 2, porque «1.500» podría ser mil quinientos y no 1,5.
+_DECIMAL = re.compile(r"^\d{1,9}(,\d{1,3}|\.\d{1,2})?$")
 _DECIMAL3 = re.compile(r"^\d{1,6}([.,]\d{1,3})?$")
 
 
@@ -66,18 +67,25 @@ class ProductoForm(forms.ModelForm):
 
 
 class InsumoForm(forms.ModelForm):
-    stock_actual = DecimalFlexible(max_digits=12, decimal_places=2, label="Stock actual",
-                                   help_text="Solo números; para decimales usa coma. Ej: 2,5",
-                                   widget=_entrada("decimal", maxlength="12"))
-    stock_minimo = DecimalFlexible(max_digits=12, decimal_places=2, label="Stock mínimo",
+    stock_actual = DecimalFlexible(max_digits=13, decimal_places=3, label="Stock actual",
+                                   help_text="Solo números; para decimales usa coma (hasta 3). Ej: 2,5 o 0,125",
+                                   widget=_entrada("decimal", maxlength="13"))
+    stock_minimo = DecimalFlexible(max_digits=13, decimal_places=3, label="Stock mínimo",
                                    help_text="Bajo este valor el sistema crea una alerta.",
-                                   widget=_entrada("decimal", maxlength="12"))
+                                   widget=_entrada("decimal", maxlength="13"))
 
     class Meta:
         model = Insumo
         fields = ("nombre", "unidad", "stock_actual", "stock_minimo")
         labels = {"nombre": "Nombre del insumo", "unidad": "Unidad de medida"}
         help_texts = {"unidad": "Ej: un, kg, litros"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for campo in ("stock_actual", "stock_minimo"):      # muestra 9,995 (con coma), que es como se vuelve a leer
+            valor = self.initial.get(campo)
+            if isinstance(valor, Decimal):
+                self.initial[campo] = format(valor.normalize(), "f").replace(".", ",")
 
     def clean_nombre(self):
         nombre = self.cleaned_data["nombre"].strip()
@@ -91,7 +99,7 @@ class InsumoForm(forms.ModelForm):
         if valor < 0:
             raise ValidationError("El stock mínimo no puede ser negativo.")
         if not _DECIMAL.match(_crudo(self, "stock_minimo")):
-            raise ValidationError("Escribe solo números, sin letras ni símbolos (decimales con coma).")
+            raise ValidationError("Escribe solo números, sin letras ni símbolos (hasta 3 decimales, con coma).")
         return valor
 
     def clean_stock_actual(self):
@@ -99,7 +107,7 @@ class InsumoForm(forms.ModelForm):
         if valor < 0:
             raise ValidationError("El stock no puede ser negativo.")
         if not _DECIMAL.match(_crudo(self, "stock_actual")):
-            raise ValidationError("Escribe solo números, sin letras ni símbolos (decimales con coma).")
+            raise ValidationError("Escribe solo números, sin letras ni símbolos (hasta 3 decimales, con coma).")
         return valor
 
 

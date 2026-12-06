@@ -246,10 +246,11 @@ class ValidacionNumericaTests(Base):
         self.assertEqual(services.leer_entero("4500"), 4500)
         self.assertEqual(services.leer_decimal("2,5"), Decimal("2.5"))
         self.assertEqual(services.leer_decimal("3.25"), Decimal("3.25"))
+        self.assertEqual(services.leer_decimal("1,234"), Decimal("1.234"))
         for malo in self.MALOS + [""]:
             with self.assertRaises(services.ErrorNegocio, msg=malo):
                 services.leer_entero(malo)
-        for malo in ("abc", "1e3", "NaN", "-1", "1,234", "1,,2", ""):
+        for malo in ("abc", "1e3", "NaN", "-1", "1,2345", "1.234", "1,,2", ""):
             with self.assertRaises(services.ErrorNegocio, msg=malo):
                 services.leer_decimal(malo)
 
@@ -496,3 +497,113 @@ class RespaldoTests(Base):
         response = self.client.post(reverse("respaldo"))
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.content.startswith(b"CCBK1:"))
+
+
+class ComandaDePedidoAnuladoTests(Base):
+    def test_la_cocina_no_puede_revivir_un_pedido_anulado(self):
+        pedido = services.crear_pedido(self.garzon, "retiro", {"nombre": "Ana"}, [{"producto": self.prod.pk, "cantidad": 1}])
+        comanda = pedido.comanda
+        services.cambiar_estado_comanda(comanda, "preparacion")
+        services.anular_pedido(Pedido.objects.get(pk=pedido.pk), self.admin, "El cliente se arrepintió")
+        with self.assertRaises(services.ErrorNegocio):
+            services.cambiar_estado_comanda(comanda, "lista")
+        pedido.refresh_from_db(); comanda.refresh_from_db()
+        self.assertEqual((pedido.estado, comanda.estado), ("anulado", "preparacion"))
+
+
+class DevolucionTests(Base):
+    def _pagado(self):
+        p = self.pedir(cant=2)      # 6000
+        services.registrar_pago(p, "efectivo", Decimal(4000), self.cajero)
+        services.registrar_pago(p, "tarjeta", Decimal(2000), self.cajero)
+        return p
+
+    def _anular(self, p, **extra):
+        return self.client.post(reverse("caja"), {"accion": "anular", "pedido": p.pk, "motivo": "reclamo", **extra}, follow=True)
+
+    def test_devuelve_por_el_mismo_medio_y_la_caja_queda_en_cero(self):
+        p = self._pagado()
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("caja")), "Anular y devolver")
+        self.assertContains(self._anular(p), "Devolución registrada: $6.000.")
+        self.assertEqual(set(services.resumen_caja().values()), {Decimal(0)})
+        self.assertEqual(RegistroAuditoria.objects.get(accion="devolucion_pago").detalle["medios"], {"efectivo": "4000", "tarjeta": "2000"})
+        self._anular(p)                                    # repetir no devuelve dos veces
+        self.assertEqual(p.pagos.count(), 4)
+
+    def test_devuelve_por_otro_medio_despues_de_un_cierre_sin_cambiarlo(self):
+        p = self._pagado()
+        cierre = services.cerrar_caja(self.cajero, {"efectivo": "4000", "tarjeta": "2000"})
+        self.client.force_login(self.admin)
+        self._anular(p, metodo_devolucion="efectivo")
+        self.assertEqual(services.resumen_caja()["efectivo"], -6000)
+        self.assertEqual(sum(x.monto for x in cierre.pagos.all()), 6000)
+
+    def test_medio_invalido_o_sin_permiso_no_cambia_nada(self):
+        p = self._pagado()
+        self.client.force_login(self.admin); self._anular(p, metodo_devolucion="cheque")
+        self.client.force_login(self.cajero); self._anular(p)
+        self.assertNotContains(self.client.get(reverse("caja")), "Anular y devolver")
+        p.refresh_from_db()
+        self.assertEqual((p.estado, p.pagos.count()), ("activo", 2))
+
+    def test_la_casilla_decide_si_se_reponen_los_ingredientes(self):
+        self.client.force_login(self.admin)
+        for extra, stock in (({}, 8), ({"reponer": "on"}, 8)):      # 10 - 2 sin reponer; luego 6 + 2 al reponer
+            self._anular(self._pagado(), **extra)
+            self.pan.refresh_from_db(); self.assertEqual(self.pan.stock_actual, stock)
+        self.assertEqual(sorted(r.detalle["repone_ingredientes"] for r in RegistroAuditoria.objects.filter(accion="anulacion_pedido")), [False, True])
+
+    def test_la_casilla_viene_marcada_solo_si_la_cocina_no_ha_empezado(self):
+        self.client.force_login(self.admin)
+        por_cobrar, pagado = self.pedir(), self._pagado()
+        html = self.client.get(reverse("caja")).content.decode()
+        self.assertIn('name="reponer" checked', html)
+        self.assertIn(f'<option value="{pagado.pk}" data-sin-preparar="1">', html)
+        for p in (por_cobrar, pagado):
+            services.cambiar_estado_comanda(p.comanda, "preparacion")
+        html = self.client.get(reverse("caja")).content.decode()
+        self.assertNotIn('name="reponer" checked', html)
+        self.assertIn(f'<option value="{pagado.pk}">', html)
+
+    def test_sin_pagos_no_hay_devolucion(self):
+        self.assertEqual(services.anular_pedido(self.pedir(), self.admin, "x"), 0)
+        self.assertFalse(RegistroAuditoria.objects.filter(accion="devolucion_pago").exists())
+
+
+class StockConTresDecimalesTests(Base):
+    def test_descuenta_y_repone_milesimas(self):
+        Receta.objects.filter(insumo=self.pan).update(cantidad_por_unidad=Decimal("0.005"))
+        p = self.pedir()
+        self.pan.refresh_from_db(); self.assertEqual(self.pan.stock_actual, Decimal("9.995"))
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("inventario")), "9,995")
+        self.assertContains(self.client.get(reverse("insumo_editar", args=[self.pan.pk])), 'value="9,995"')
+        r = self.client.post(reverse("insumo_editar", args=[self.pan.pk]), {"nombre": "Pan", "unidad": "un", "stock_actual": "9,995", "stock_minimo": "8"})
+        self.assertEqual(r.status_code, 302)
+        services.anular_pedido(p, self.admin, "x")
+        self.pan.refresh_from_db(); self.assertEqual(self.pan.stock_actual, 10)
+
+
+class RobustezTests(Base):
+    def test_restaurar_respaldo_con_categorias_y_productos_personalizados(self):
+        from . import respaldo
+        from .models import Categoria, ComponenteCombo, IngredienteOpcion, OpcionPersonalizada
+        self.prod.categoria = Categoria.objects.create(nombre="Original"); self.prod.save()
+        combo = Producto.objects.create(nombre="Combo", precio=1)
+        opcion = OpcionPersonalizada.objects.create(nombre="Churrasco", componente=ComponenteCombo.objects.create(combo=combo))
+        IngredienteOpcion.objects.create(opcion=opcion, insumo=self.pan, cantidad_por_unidad=1)
+        contenido = respaldo.generar_respaldo()
+        Categoria.objects.filter(nombre="Original").delete()
+        Categoria.objects.create(pk=999, nombre="Original"); Categoria.objects.create(nombre="Nueva")
+        respaldo.restaurar_respaldo(contenido)
+        self.assertEqual(Producto.objects.get(nombre="Completo").categoria.nombre, "Original")
+        self.assertFalse(Categoria.objects.filter(nombre="Nueva").exists())
+        self.assertEqual(IngredienteOpcion.objects.count(), 1)
+
+    def test_datos_invalidos_no_dan_error_500(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("reportes"), {"desde": "2026-02-31"}).status_code, 200)
+        url = reverse("api_comanda_estado", args=[self.pedir().comanda.pk])
+        for malo in ("x", "[]"):
+            self.assertEqual(self.client.post(url, malo, content_type="application/json").status_code, 400)

@@ -10,6 +10,7 @@
   :root{--fondo:#14181a;--papel:#1e2428;--tinta:#e8ece7;--suave:#9aa59d;--linea:#323a3d;--rojo:#e0645c;--rojo-h:#ec7d76;--verde:#6fbf7d;--mostaza:#e8b13a;--barra:#0c0f10}
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}   /* ninguna regla con display (grid, flex) puede mostrar algo oculto */
 body{margin:0;background:var(--fondo);color:var(--tinta);font:16px/1.5 system-ui,"Segoe UI",sans-serif}
 main{max-width:1180px;margin:0 auto;padding:18px 16px 48px}
 h1{font:700 1.7rem/1.2 var(--ticket);margin:0}
@@ -209,7 +210,6 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .pers{border:2px solid var(--tinta);border-radius:var(--radio);padding:12px;margin-bottom:10px;display:grid;gap:10px;background:var(--papel)}
 .lista-pers{display:grid}
 .tabla-ing select,.tabla-ing input{min-width:150px}
-<<<<<<< HEAD
 
 /* Productos agrupados por categoría */
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
@@ -220,5 +220,3 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .categorias-panel{margin-top:26px}
 .categorias{display:grid;gap:18px}
 .categoria h3{margin:0 0 8px;padding-bottom:4px;border-bottom:3px solid var(--tinta);font:700 1.1rem var(--ticket)}
-=======
->>>>>>> f62b991b2b055fb2647a41e9f1201f77d3019a1f

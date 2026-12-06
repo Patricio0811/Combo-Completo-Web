@@ -15,14 +15,14 @@ from django.utils import timezone
 
 from .campos import _fernet
 from .models import (
-    Agregado, DetalleAgregado, RecetaAgregado, AlertaStock, CierreCaja, Cliente, Comanda, DetallePedido, Insumo, MovimientoInventario,
+    Agregado, DetalleAgregado, RecetaAgregado, AlertaStock, Categoria, CierreCaja, Cliente, Comanda, DetallePedido, Insumo, MovimientoInventario,
     Pago, Pedido, Producto, Receta, RegistroAuditoria, Usuario,
 )
 
 MARCA = b"CCBK1:"
 # Orden de borrado: primero lo que depende de otras tablas.
 _BORRAR = (Pago, CierreCaja, MovimientoInventario, AlertaStock, Comanda, DetalleAgregado, DetallePedido, Pedido,
-           Cliente, Receta, RecetaAgregado, Insumo, Agregado, Producto, RegistroAuditoria, Usuario)
+           Cliente, Receta, RecetaAgregado, Producto, Insumo, Agregado, Categoria, RegistroAuditoria, Usuario)
 
 
 class ErrorRespaldo(Exception):

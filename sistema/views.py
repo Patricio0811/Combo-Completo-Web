@@ -54,9 +54,11 @@ def garzon(request):
                               for tipo, o in services.opciones_de(g)]}
                 for g in prod.componentes.all()]
 
-    productos = [{"id": p.pk, "nombre": p.nombre, "precio": int(p.precio), "ingredientes": _ingredientes(p),
-                  "componentes": _componentes(p)}
-                 for p in Producto.objects.filter(activo=True).prefetch_related(
+    productos = [{"id": p.pk, "nombre": p.nombre, "precio": int(p.precio),
+                  "categoria": p.categoria.nombre if p.categoria_id else "",
+                  "ingredientes": _ingredientes(p), "componentes": _componentes(p)}
+                 for p in Producto.objects.filter(activo=True).select_related("categoria").order_by(
+                     F("categoria__orden").asc(nulls_last=True), "categoria__nombre", "nombre").prefetch_related(
                      "recetas__insumo", "componentes__opciones__recetas__insumo",
                      "componentes__personalizadas__ingredientes__insumo")]
     agregados = [{"id": a.pk, "nombre": a.nombre, "precio": int(a.precio)}
@@ -181,6 +183,8 @@ def api_comanda_estado(request, pk):
         services.cambiar_estado_comanda(comanda, json.loads(request.body).get("estado"))
     except ErrorNegocio as e:
         return JsonResponse({"error": str(e)}, status=400)
+    except (ValueError, AttributeError):
+        return JsonResponse({"error": "Datos no válidos."}, status=400)
     return JsonResponse({"ok": True})
 
 
@@ -229,9 +233,13 @@ def caja(request):
                                                               for m, _ in Pago.Metodo.choices})
                 messages.success(request, f"Caja cerrada. Diferencia: ${cierre.diferencia:,.0f}".replace(",", "."))
             elif accion == "anular" and request.user.tiene_rol("admin"):
-                services.anular_pedido(get_object_or_404(Pedido, pk=_pk(request.POST.get("pedido"))),
-                                       request.user, request.POST.get("motivo", ""))
-                messages.success(request, "Pedido anulado y registrado en auditoría.")
+                devuelto = services.anular_pedido(get_object_or_404(Pedido, pk=_pk(request.POST.get("pedido"))),
+                                                  request.user, request.POST.get("motivo", ""),
+                                                  request.POST.get("metodo_devolucion", ""),
+                                                  reponer="reponer" in request.POST)
+                messages.success(request, "Pedido anulado y registrado en auditoría." + (
+                    " Ingredientes repuestos." if "reponer" in request.POST else " Los ingredientes no se repusieron.") + (
+                    f" Devolución registrada: ${devuelto:,.0f}.".replace(",", ".") if devuelto else ""))
         except ErrorNegocio as e:
             messages.error(request, str(e))
         return redirect("caja")
@@ -239,10 +247,19 @@ def caja(request):
                   .filter(fecha_hora__gte=timezone.now() - timedelta(days=1))
                   .annotate(cobrado=Coalesce(Sum("pagos__monto"), Value(0), output_field=DecimalField()))
                   .filter(total__gt=F("cobrado"))
-                  .select_related("pedidolocal", "pedidoretiro", "pedidodomicilio__cliente"))
+                  .select_related("comanda", "pedidolocal", "pedidoretiro", "pedidodomicilio__cliente"))
+    es_admin = request.user.tiene_rol("admin")
+    pagados = []
+    if es_admin:      # pedidos con pagos de los últimos 7 días que no están en «por cobrar»: se pueden anular y devolver
+        pagados = (Pedido.objects.exclude(estado="anulado").exclude(pk__in=[p.pk for p in pendientes])
+                   .filter(fecha_hora__gte=timezone.now() - timedelta(days=7))
+                   .annotate(cobrado=Sum("pagos__monto")).filter(cobrado__gt=0)
+                   .select_related("comanda", "pedidolocal", "pedidoretiro", "pedidodomicilio__cliente").order_by("-fecha_hora"))
+    devoluciones = -(Pago.objects.filter(cierre__isnull=True, monto__lt=0).aggregate(t=Sum("monto"))["t"] or 0)
     esperado = services.resumen_caja()
     return render(request, "sistema/caja.html", {
-        "pendientes": pendientes, "metodos": Pago.Metodo.choices,
+        "pendientes": pendientes, "es_admin": es_admin, "pagados": pagados, "devoluciones": devoluciones,
+        "metodos": Pago.Metodo.choices,
         "esperado": [(m, n, esperado[m]) for m, n in Pago.Metodo.choices],
         "total_esperado": sum(esperado.values()), "cierres": CierreCaja.objects.all()[:5],
     })
@@ -272,6 +289,14 @@ def _rango_preset(preset, hoy):
     return None
 
 
+def _fecha(texto):
+    """Fecha del filtro; None si falta, está mal escrita o no existe (31 de febrero)."""
+    try:
+        return parse_date(texto)
+    except ValueError:
+        return None
+
+
 def _etiqueta_periodo(fecha, agrupar):
     if agrupar == "anio":
         return str(fecha.year)
@@ -292,8 +317,8 @@ def reportes(request):
         desde, hasta, agrupar_def = rango
     else:
         preset = ""
-        desde = parse_date(request.GET.get("desde", "")) or hoy - timedelta(days=6)
-        hasta = parse_date(request.GET.get("hasta", "")) or hoy
+        desde = _fecha(request.GET.get("desde", "")) or hoy - timedelta(days=6)
+        hasta = _fecha(request.GET.get("hasta", "")) or hoy
         agrupar_def = "dia"
     agrupar = request.GET.get("agrupar", "")
     if agrupar not in _TRUNC:

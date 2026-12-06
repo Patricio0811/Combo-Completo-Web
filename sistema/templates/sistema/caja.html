@@ -14,12 +14,26 @@
       <select name="metodo" aria-label="Método de pago">{% for v, n in metodos %}<option value="{{ v }}">{{ n }}</option>{% endfor %}</select>
       <span class="moneda"><input name="monto" data-tipo="entero" inputmode="numeric" maxlength="9" value="{{ p.saldo|floatformat:'0' }}" size="8" aria-label="Monto a cobrar"></span>
       <button class="btn primario chico">Registrar pago</button></form>
-    {% if user.rol == 'admin' %}
+    {% if es_admin %}
     <form method="post" class="en-linea">{% csrf_token %}<input type="hidden" name="accion" value="anular"><input type="hidden" name="pedido" value="{{ p.pk }}">
-      <input name="motivo" placeholder="Motivo de anulación" aria-label="Motivo de anulación" required><button class="btn peligro chico">Anular pedido</button></form>
+      <input name="motivo" placeholder="Motivo de anulación" aria-label="Motivo de anulación" required>
+      {% if p.cobrado %}<select name="metodo_devolucion" aria-label="Cómo se devuelve el dinero"><option value="">Devolver por el mismo medio</option>{% for v, n in metodos %}<option value="{{ v }}">Devolver en {{ n|lower }}</option>{% endfor %}</select>{% endif %}
+      <label class="check"><input type="checkbox" name="reponer"{% if p.comanda.estado == "pendiente" %} checked{% endif %}> Reponer ingredientes</label><button class="btn peligro chico">Anular pedido</button></form>
     {% endif %}
   </article>
   {% empty %}<p class="vacio">No hay pedidos con saldo pendiente.</p>{% endfor %}
+  {% if es_admin %}
+  <h3>Anular un pedido pagado y devolver el dinero</h3>
+  {% if pagados %}
+  <p class="ayuda">Pedidos con pagos de los últimos 7 días. La devolución se descuenta de la caja actual y queda en auditoría. «Reponer ingredientes» se marca sola si la cocina aún no empieza el pedido; déjala sin marcar si la comida ya se preparó.</p>
+  <form method="post" class="en-linea">{% csrf_token %}<input type="hidden" name="accion" value="anular">
+    <select name="pedido" aria-label="Pedido pagado" required onchange="this.form.reponer.checked = this.selectedOptions[0].dataset.sinPreparar === '1'"><option value="">— Elige un pedido —</option>{% for p in pagados %}<option value="{{ p.pk }}"{% if p.comanda.estado == "pendiente" %} data-sin-preparar="1"{% endif %}>#{{ p.pk }} · {{ p.canal }} {{ p.referencia }} · ${{ p.cobrado|clp }} · {{ p.fecha_hora|date:"d/m H:i" }}</option>{% endfor %}</select>
+    <select name="metodo_devolucion" aria-label="Cómo se devuelve el dinero"><option value="">Devolver por el mismo medio</option>{% for v, n in metodos %}<option value="{{ v }}">Devolver en {{ n|lower }}</option>{% endfor %}</select>
+    <input name="motivo" placeholder="Motivo de la devolución" aria-label="Motivo de la devolución" required>
+    <label class="check"><input type="checkbox" name="reponer" autocomplete="off"> Reponer ingredientes</label>
+    <button class="btn peligro chico" onclick="return this.form.reportValidity() &amp;&amp; confirm('¿Anular el pedido y registrar la devolución?')">Anular y devolver</button></form>
+  {% else %}<p class="vacio">No hay pedidos pagados en los últimos 7 días.</p>{% endif %}
+  {% endif %}
 </section>
 <section class="panel">
   <h2>Cierre de caja</h2>
@@ -29,6 +43,7 @@
     {% for m, nombre, monto in esperado %}<tr><td>{{ nombre }}</td><td class="num">${{ monto|clp }}</td>
       <td class="num"><span class="moneda"><input name="contado_{{ m }}" data-tipo="entero" data-cero inputmode="numeric" maxlength="9" size="9" value="0" aria-label="Contado en {{ nombre }}"></span></td></tr>{% endfor %}
     </tbody><tfoot><tr><th>Total</th><th class="num">${{ total_esperado|clp }}</th><th></th></tr></tfoot></table>
+    {% if devoluciones %}<p class="ayuda">Lo registrado ya descuenta ${{ devoluciones|clp }} en devoluciones.</p>{% endif %}
     <button class="btn primario grande" onclick="return confirm('¿Cerrar la caja? Los pagos registrados quedarán incluidos en este cierre.')">Cerrar caja</button>
   </form>
   {% if cierres %}<h3>Últimos cierres</h3><ul class="plano">{% for c in cierres %}

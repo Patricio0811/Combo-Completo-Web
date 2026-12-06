@@ -21,7 +21,8 @@ class ErrorNegocio(Exception):
 
 
 _ENTERO = re.compile(r"^\d{1,9}$")
-_DECIMAL = re.compile(r"^\d{1,9}([.,]\d{1,2})?$")
+# Stock: hasta 3 decimales con coma. Con punto solo 2, porque «1.500» podría ser mil quinientos y no 1,5.
+_DECIMAL = re.compile(r"^\d{1,9}(,\d{1,3}|\.\d{1,2})?$")
 
 
 def leer_entero(valor, campo="El valor"):
@@ -33,10 +34,10 @@ def leer_entero(valor, campo="El valor"):
 
 
 def leer_decimal(valor, campo="El valor"):
-    """Cantidades de insumos: dígitos y, opcionalmente, coma o punto con hasta 2 decimales."""
+    """Cantidades de insumos: dígitos y, opcionalmente, coma con hasta 3 decimales (o punto con hasta 2)."""
     texto = str(valor if valor is not None else "").strip()
     if not _DECIMAL.match(texto):
-        raise ErrorNegocio(f"{campo}: escribe solo números (puedes usar coma para decimales), sin letras ni símbolos.")
+        raise ErrorNegocio(f"{campo}: escribe solo números (hasta 3 decimales, con coma), sin letras ni símbolos.")
     return Decimal(texto.replace(",", "."))
 
 
@@ -301,6 +302,9 @@ def descontar_insumos(pedido_id):
 
 @transaction.atomic
 def cambiar_estado_comanda(comanda, nuevo):
+    # Se lee el estado actual (y se bloquea la fila): el pedido pudo anularse mientras la cocina lo tenía en pantalla.
+    if Pedido.objects.select_for_update().get(pk=comanda.pedido_id).estado == "anulado":
+        raise ErrorNegocio("El pedido fue anulado: no se puede cambiar su comanda.")
     validos = {"pendiente": ("preparacion",), "preparacion": ("lista",)}
     if nuevo not in validos.get(comanda.estado, ()):
         raise ErrorNegocio("Cambio de estado no permitido.")
@@ -311,19 +315,42 @@ def cambiar_estado_comanda(comanda, nuevo):
 
 
 @transaction.atomic
-def anular_pedido(pedido, usuario, motivo):
-    if pedido.estado == "anulado":
+def anular_pedido(pedido, usuario, motivo, metodo_devolucion="", reponer=True):
+    """Anula el pedido, repone el stock (salvo reponer=False: la comida ya se preparó) y, si tenía pagos, registra la devolución. Devuelve el monto devuelto.
+    «metodo_devolucion» vacío = se devuelve por el mismo medio con que se pagó."""
+    if metodo_devolucion and metodo_devolucion not in Pago.Metodo.values:
+        raise ErrorNegocio("Elige un medio de devolución válido: efectivo, tarjeta o transferencia.")
+    if Pedido.objects.select_for_update().get(pk=pedido.pk).estado == "anulado":
         raise ErrorNegocio("El pedido ya estaba anulado.")
     if not motivo.strip():
         raise ErrorNegocio("Indica el motivo de la anulación.")
-    for mov in MovimientoInventario.objects.filter(pedido=pedido, tipo="salida").select_related("insumo"):
+    salidas = MovimientoInventario.objects.filter(pedido=pedido, tipo="salida").select_related("insumo")
+    for mov in salidas if reponer else ():
         insumo = mov.insumo
         insumo.stock_actual += mov.cantidad
         insumo.save(update_fields=["stock_actual"])
         MovimientoInventario.objects.create(insumo=insumo, tipo="entrada", cantidad=mov.cantidad, pedido=pedido)
     pedido.estado = "anulado"
     pedido.save(update_fields=["estado"])
-    auditar(usuario, "anulacion_pedido", pedido=pedido.pk, motivo=motivo, total=str(pedido.total))
+    auditar(usuario, "anulacion_pedido", pedido=pedido.pk, motivo=motivo, total=str(pedido.total),
+            repone_ingredientes=reponer)
+    return _devolver_pagos(pedido, usuario, motivo, metodo_devolucion)
+
+
+def _devolver_pagos(pedido, usuario, motivo, metodo):
+    """La devolución es un pago negativo en la caja abierta: los pagos originales y los cierres anteriores no cambian."""
+    pagado = {}
+    for pago in Pago.objects.filter(pedido=pedido):
+        pagado[pago.metodo] = pagado.get(pago.metodo, Decimal(0)) + pago.monto
+    total = sum(pagado.values(), Decimal(0))
+    if total <= 0:
+        return Decimal(0)
+    devolver = {metodo: total} if metodo else {m: t for m, t in pagado.items() if t}
+    for m, monto in devolver.items():
+        Pago.objects.create(pedido=pedido, metodo=m, monto=-monto, usuario=usuario)
+    auditar(usuario, "devolucion_pago", pedido=pedido.pk, motivo=motivo, total=str(total),
+            medios={m: str(monto) for m, monto in devolver.items()})
+    return total
 
 
 @transaction.atomic
@@ -350,6 +377,7 @@ def ajustar_stock(insumo, nuevo, usuario, motivo):
 def registrar_pago(pedido, metodo, monto, usuario):
     if metodo not in Pago.Metodo.values:
         raise ErrorNegocio("Elige un medio de pago válido: efectivo, tarjeta o transferencia.")
+    pedido = Pedido.objects.select_for_update().get(pk=pedido.pk)      # evita cobrar dos veces o cobrar algo recién anulado
     if pedido.estado == "anulado":
         raise ErrorNegocio("No se puede cobrar un pedido anulado.")
     if monto <= 0:
@@ -382,7 +410,3 @@ def cerrar_caja(usuario, contados):
     if cierre.diferencia != 0:
         auditar(usuario, "cierre_caja_con_diferencia", cierre=cierre.pk, diferencia=str(cierre.diferencia))
     return cierre
-
-def opciones_de(grupo):
-    """Devuelve las opciones disponibles de un grupo de combo como tuplas (tipo, objeto)."""
-    return [("p", o) for o in grupo.opciones.all() if o.activo]
