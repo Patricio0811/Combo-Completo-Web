@@ -5,11 +5,7 @@ from itertools import zip_longest
 from django import forms
 from django.core.exceptions import ValidationError
 
-<<<<<<< HEAD
 from .models import Categoria, ComponenteCombo, IngredienteOpcion, Insumo, OpcionPersonalizada, Producto, Receta
-=======
-from .models import ComponenteCombo, IngredienteOpcion, Insumo, OpcionPersonalizada, Producto, Receta
->>>>>>> f62b991b2b055fb2647a41e9f1201f77d3019a1f
 
 _ENTERO = re.compile(r"^\d{1,9}$")
 _DECIMAL = re.compile(r"^\d{1,9}([.,]\d{1,2})?$")
