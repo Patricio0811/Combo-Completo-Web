@@ -1,0 +1,6 @@
+<div class="tabla-w"><table>
+  <thead><tr><th>Producto</th><th>Detalle</th><th class="num">Precio</th><th>Insumos que usa</th><th>Estado</th><th>Categoría</th><th></th></tr></thead>
+  <tbody>{% for p in lista %}
+{% include "sistema/_fila_producto.html" %}
+  {% endfor %}</tbody>
+</table></div>

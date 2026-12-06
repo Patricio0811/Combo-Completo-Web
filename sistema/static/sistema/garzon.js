@@ -22,12 +22,13 @@
   const conAgregados = (x) => [...x.ags].filter(([, c]) => c > 0);
   const claveSlot = (s) => `${s.grupo}.${s.posicion}`;
   const grupoDe = (l, s) => prod(l.producto).componentes.find((g) => g.id === s.grupo);
-  const opcionDe = (l, s) => grupoDe(l, s).opciones.find((o) => o.id === s.producto);
-  const slotSinCambios = (l, s) => s.sin.size === 0 && conAgregados(s).length === 0 && s.producto === grupoDe(l, s).opciones[0].id;
+  const claveOpcion = (o) => `${o.tipo}:${o.id}`;   // «p:12» = producto registrado · «o:3» = producto personalizado del combo
+  const opcionDe = (l, s) => grupoDe(l, s).opciones.find((o) => claveOpcion(o) === s.eleccion);
+  const slotSinCambios = (l, s) => s.sin.size === 0 && conAgregados(s).length === 0 && s.eleccion === claveOpcion(grupoDe(l, s).opciones[0]);
   const sinCambios = (l) => l.sin.size === 0 && conAgregados(l).length === 0 && (!l.slots || l.slots.every((s) => slotSinCambios(l, s)));
   const firmaSin = (x) => [...x.sin].sort((a, b) => a - b).join(",");
   const firmaAg = (x) => conAgregados(x).sort((a, b) => a[0] - b[0]).map(([a, c]) => `${a}x${c}`).join(",");
-  const firma = (l) => [l.producto, firmaSin(l), firmaAg(l), (l.slots || []).map((s) => `${claveSlot(s)}:${s.producto}:${firmaSin(s)}:${firmaAg(s)}`).join(";")].join("|");
+  const firma = (l) => [l.producto, firmaSin(l), firmaAg(l), (l.slots || []).map((s) => `${claveSlot(s)}:${s.eleccion}:${firmaSin(s)}:${firmaAg(s)}`).join(";")].join("|");
   const precioAg = (x) => conAgregados(x).reduce((t, [a, c]) => t + agr(a).precio * c, 0);
   const precioUnidad = (l) => prod(l.producto).precio + precioAg(l) + (l.slots || []).reduce((t, s) => t + precioAg(s), 0);
   const sePuedePedir = (p) => (p.componentes || []).every((g) => g.opciones.length > 0);
@@ -35,7 +36,7 @@
   function slotsPorDefecto(p) {
     const slots = [];
     (p.componentes || []).forEach((g) => {
-      for (let n = 1; n <= g.cantidad; n++) slots.push({ grupo: g.id, posicion: n, producto: g.opciones[0].id, sin: new Set(), ags: new Map() });
+      for (let n = 1; n <= g.cantidad; n++) slots.push({ grupo: g.id, posicion: n, eleccion: claveOpcion(g.opciones[0]), sin: new Set(), ags: new Map() });
     });
     return slots.length ? slots : null;
   }
@@ -60,18 +61,49 @@
     pintar();
   }
 
-  function dibujarOpciones(elemento, opciones, alTocar) {
-    const grilla = $(elemento);
-    opciones.forEach((opcion) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "btn producto";
-      b.append(el("span", "", opcion.nombre), el("small", "", opcion.componentes && opcion.componentes.length ? `${clp(opcion.precio)} · combo` : clp(opcion.precio)));
-      if (opcion.componentes && !sePuedePedir(opcion)) { b.disabled = true; b.title = "Este combo no tiene productos disponibles. Avisa al administrador."; }
-      b.addEventListener("click", () => alTocar(opcion.id));
-      grilla.append(b);
-    });
+  function botonOpcion(opcion, alTocar) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn producto";
+    b.append(el("span", "", opcion.nombre), el("small", "", opcion.componentes && opcion.componentes.length ? `${clp(opcion.precio)} · combo` : clp(opcion.precio)));
+    if (opcion.componentes && !sePuedePedir(opcion)) { b.disabled = true; b.title = "Este combo no tiene productos disponibles. Avisa al administrador."; }
+    b.addEventListener("click", () => alTocar(opcion.id));
+    return b;
   }
-  dibujarOpciones("productos", productos, agregarProducto);
+  function dibujarOpciones(elemento, opciones, alTocar) {   // agregados: una sola grilla
+    const grilla = $(elemento);
+    opciones.forEach((opcion) => grilla.append(botonOpcion(opcion, alTocar)));
+  }
+
+  // Productos agrupados por categoría (Completos, Combos, Pichangas…), en el orden que manda el servidor.
+  // Con 2 o más categorías aparecen botones para ver solo una; si ningún producto tiene categoría, se ve una sola grilla.
+  function dibujarProductos(alTocar) {
+    const cont = $("productos"), chips = $("filtro-categorias");
+    cont.replaceChildren(); chips.replaceChildren();
+    const grupos = new Map();
+    productos.forEach((p) => { const k = p.categoria || ""; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); });
+    const conNombre = [...grupos.keys()].some((k) => k);
+    const secciones = [];
+    grupos.forEach((lista, nombre) => {
+      const sec = el("section", "categoria"); sec.dataset.categoria = nombre;
+      if (conNombre) sec.append(el("h3", "", nombre || "Otros"));
+      const grilla = el("div", "productos");
+      lista.forEach((p) => grilla.append(botonOpcion(p, alTocar)));
+      sec.append(grilla); cont.append(sec); secciones.push(sec);
+    });
+    if (conNombre && grupos.size > 1) {
+      const botones = [];
+      const mostrar = (cual) => {
+        secciones.forEach((s) => { s.hidden = cual !== null && s.dataset.categoria !== cual; });
+        botones.forEach(([b, k]) => b.setAttribute("aria-pressed", String(k === cual)));
+      };
+      [[null, "Todos"], ...[...grupos.keys()].map((k) => [k, k || "Otros"])].forEach(([clave, texto]) => {
+        const b = el("button", "btn chico", texto); b.type = "button";
+        b.addEventListener("click", () => mostrar(clave)); botones.push([b, clave]); chips.append(b);
+      });
+      chips.hidden = false; mostrar(null);
+    }
+  }
+  dibujarProductos(agregarProducto);
   dibujarOpciones("agregados", agregados, (id) => { tocar(); sueltos.set(id, Math.min(99, (sueltos.get(id) || 0) + 1)); pintar(); });
 
   // ---- personalizar una línea: quitar ingredientes y sumar agregados SOLO a ese producto (o a cada componente del combo) ----
@@ -139,8 +171,8 @@
       if (g.opciones.length > 1) {
         const lab = el("label", "", `${g.nombre} ${s.posicion}: producto`), sel = document.createElement("select");
         sel.dataset.foco = `prod${clave}`;
-        g.opciones.forEach((op) => { const opt = document.createElement("option"); opt.value = op.id; opt.textContent = op.nombre; if (op.id === s.producto) opt.selected = true; sel.append(opt); });
-        sel.addEventListener("change", () => { s.producto = Number(sel.value); s.sin.clear(); foco = sel.dataset.foco; pintar(); });   // otro producto = otros ingredientes
+        g.opciones.forEach((op) => { const opt = document.createElement("option"); opt.value = claveOpcion(op); opt.textContent = op.nombre; if (claveOpcion(op) === s.eleccion) opt.selected = true; sel.append(opt); });
+        sel.addEventListener("change", () => { s.eleccion = sel.value; s.sin.clear(); foco = sel.dataset.foco; pintar(); });   // otro producto = otros ingredientes
         lab.append(sel); cuerpo.append(lab);
       }
       const q = el("fieldset", "grupo"); q.append(el("legend", "", "Quitar ingredientes")); controlesQuitar(q, o.ingredientes, s, `s${clave}`); cuerpo.append(q);
@@ -261,7 +293,7 @@
           canal: c, datos, observaciones: $("f-obs").value,
           items: lineas.map((l) => ({ producto: l.producto, cantidad: l.cantidad, sin: [...l.sin],
             agregados: conAgregados(l).map(([agregado, cantidad]) => ({ agregado, cantidad })),
-            ...(l.slots ? { componentes: l.slots.map((s) => ({ grupo: s.grupo, posicion: s.posicion, producto: s.producto, sin: [...s.sin],
+            ...(l.slots ? { componentes: l.slots.map((s) => ({ grupo: s.grupo, posicion: s.posicion, ...(s.eleccion.startsWith("p:") ? { producto: Number(s.eleccion.slice(2)) } : { opcion: Number(s.eleccion.slice(2)) }), sin: [...s.sin],
               agregados: conAgregados(s).map(([agregado, cantidad]) => ({ agregado, cantidad })) })) } : {}) })),
           agregados: [...sueltos].map(([agregado, cantidad]) => ({ agregado, cantidad })),
         }) });

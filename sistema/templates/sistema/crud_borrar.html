@@ -4,7 +4,7 @@
 <header class="encabezado"><h1>Eliminar {{ etiqueta|lower }}</h1></header>
 <section class="panel">
   <p>¿Eliminar «{{ object }}»? Esta acción no se puede deshacer.</p>
-  <p class="ayuda">Si tiene pedidos o recetas asociados, el sistema no lo eliminará; en ese caso desactívalo desde Editar.</p>
+  {% if aviso %}<p class="ayuda">{{ aviso }}</p>{% else %}<p class="ayuda">Si tiene pedidos o recetas asociados, el sistema no lo eliminará; en ese caso desactívalo desde Editar.</p>{% endif %}
   <form method="post" class="en-linea">{% csrf_token %}
     <button class="btn peligro">Sí, eliminar</button>
     <a class="btn" href="{{ volver }}">Cancelar</a>

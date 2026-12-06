@@ -134,6 +134,17 @@ En **Pedidos**, cada línea de la comanda tiene el botón **Personalizar**:
 
 Requiere `python manage.py migrate` (migración `0006_personalizar_lineas`).
 
+## Categorías: los productos se agrupan por tipo
+
+Los productos se agrupan por **categoría** (tipo de producto) en la ventana de **Productos** y también en la pantalla donde el garzón toma el pedido. Vienen creadas: **Completos, Combos, Pichangas, Porciones, Milanesas y Sándwiches**.
+
+- **Asignar un producto a una categoría:** desde la lista de Productos, con el selector de cada fila y el botón **Mover** (cambio rápido), o desde **Editar** (campo «Categoría»). Un producto puede quedar «Sin categoría».
+- **Administrar las categorías:** al final de la ventana de Productos están las categorías, con botones para **crear, renombrar, cambiar el orden y eliminar**. El nombre no puede repetirse (sin importar mayúsculas). El orden es un número entero de 0 a 99 (se muestran de menor a mayor). Al eliminar una categoría **sus productos no se borran**: quedan «Sin categoría».
+- **Pantalla del garzón:** los productos aparecen bajo el título de su categoría y, si hay 2 o más, aparecen botones (**Todos, Completos, Combos…**) para ver solo un tipo. Si ningún producto tiene categoría, se ve una sola lista como antes.
+- **Productos que ya tenías:** la migración `0010_categorias_iniciales` los asigna sola cuando el nombre lo deja claro (por ejemplo «Completo italiano» → Completos, «Combo 2» → Combos, «Papas fritas» → Porciones, «Milanesa…» → Milanesas) y a los combos por tener componentes. Lo que no calza queda «Sin categoría» para que lo asignes con **Mover**. Nunca cambia un producto que ya tenga categoría.
+
+Requiere `python manage.py migrate` (migraciones `0009_categorias` y `0010_categorias_iniciales`).
+
 ## Combos: cada componente se edita por separado
 
 Un **combo** es un producto formado por componentes. Ejemplo: «Combo 2» = **2 Completos** (a elegir entre italiano y as); un combo de 5 completos se define igual con cantidad 5.
@@ -147,7 +158,19 @@ Un **combo** es un producto formado por componentes. Ejemplo: «Combo 2» = **2 
 
 **Cocina** ve cada componente con lo suyo: «Completo 1: italiano · SIN palta» y «Completo 2: as · + Queso». Al anular un pedido se repone exactamente lo que se había descontado.
 
-Requiere `python manage.py migrate` (migración `0007_combos_por_componentes`). `python manage.py cargar_datos` crea un «Combo 2» de ejemplo.
+Requiere `python manage.py migrate` (migración `0007_combos_por_componentes`).
+
+### Productos personalizados dentro de un componente
+
+En cada componente del combo, además de marcar productos **ya registrados**, puedes **crear aquí mismo** los productos que se pueden elegir, sin registrarlos en el menú: con el botón **«+ Crear producto personalizado»** escribes su nombre, un detalle opcional y sus **ingredientes** (insumo del inventario y cantidad por unidad). Ejemplo: componente «Plato» con la opción «Churrasco italiano» = pan 1, churrasco 0,1, palta 0,05, tomate 0,04, mayonesa 0,02.
+
+- Un componente puede mezclar productos registrados y personalizados. Debe tener al menos una opción.
+- Al tomar el pedido, el garzón elige la opción de cada unidad y puede **quitarle ingredientes** (por ejemplo «Sin palta» o «Sin tomate»); lo quitado **no se descuenta** del inventario. Los agregados también funcionan en ellos.
+- Las cantidades solo admiten números mayores que cero, con hasta 3 decimales. Un mismo insumo no puede repetirse dentro de un producto.
+- Si después quitas un producto personalizado o lo editas, los pedidos antiguos conservan el nombre de lo que se eligió.
+- Un insumo usado por un producto personalizado no se puede eliminar mientras lo use.
+
+Requiere también la migración `0008_opciones_personalizadas`. `python manage.py cargar_datos` crea un «Combo 2» de ejemplo.
 
 ## Si algo falla
 

@@ -31,11 +31,26 @@ class Cliente(models.Model):
         return self.nombre
 
 
+class Categoria(models.Model):
+    """Tipo de producto (Completos, Combos, Pichangas…) para agrupar el menú, tanto en la lista de Productos
+    como en la pantalla donde el garzón toma el pedido."""
+    nombre = models.CharField(max_length=40, unique=True)
+    orden = models.PositiveSmallIntegerField(default=0, help_text="Las categorías se muestran de menor a mayor.")
+
+    class Meta:
+        ordering = ["orden", "nombre"]
+        verbose_name_plural = "categorías"
+
+    def __str__(self):
+        return self.nombre
+
+
 class Producto(models.Model):
     nombre = models.CharField(max_length=100)
     precio = models.DecimalField(max_digits=10, decimal_places=0)
     detalle = models.CharField("Detalle (qué contiene)", max_length=500, blank=True)
     activo = models.BooleanField(default=True)
+    categoria = models.ForeignKey(Categoria, null=True, blank=True, on_delete=models.SET_NULL, related_name="productos")
 
     class Meta:
         ordering = ["nombre"]
@@ -84,6 +99,31 @@ class ComponenteCombo(models.Model):
 
     def __str__(self):
         return f"{self.cantidad} × {self.nombre} ({self.combo})"
+
+
+class OpcionPersonalizada(models.Model):
+    """Producto que se puede elegir en un componente de combo y que se crea ahí mismo, sin registrarlo en el menú.
+    Ejemplo: en el componente «Plato fuerte», la opción «Churrasco italiano» con sus ingredientes."""
+    componente = models.ForeignKey(ComponenteCombo, on_delete=models.CASCADE, related_name="personalizadas")
+    nombre = models.CharField(max_length=100)
+    detalle = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ["pk"]
+
+    def __str__(self):
+        return self.nombre
+
+
+class IngredienteOpcion(models.Model):
+    """Un ingrediente de una opción personalizada (insumo del inventario y cantidad por unidad)."""
+    opcion = models.ForeignKey(OpcionPersonalizada, on_delete=models.CASCADE, related_name="ingredientes")
+    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="en_opciones")
+    cantidad_por_unidad = models.DecimalField(max_digits=10, decimal_places=3)
+
+    class Meta:
+        unique_together = ("opcion", "insumo")
+        ordering = ["pk"]
 
 
 class Agregado(models.Model):
@@ -193,7 +233,10 @@ class DetalleComponente(models.Model):
     grupo = models.ForeignKey(ComponenteCombo, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     nombre_grupo = models.CharField(max_length=60)          # copia, para que el historial no cambie si se edita el combo
     posicion = models.PositiveSmallIntegerField()
-    producto = models.ForeignKey(Producto, on_delete=models.PROTECT, related_name="+")
+    # Lo elegido es un producto registrado (producto) o una opción personalizada del combo (opcion); uno de los dos.
+    producto = models.ForeignKey(Producto, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    opcion = models.ForeignKey(OpcionPersonalizada, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    nombre_elegido = models.CharField(max_length=100, blank=True)   # copia del nombre, para el historial
     sin_insumos = models.ManyToManyField(Insumo, blank=True, related_name="quitado_en_componentes")
 
     class Meta:

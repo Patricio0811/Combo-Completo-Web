@@ -355,3 +355,7 @@ def cerrar_caja(usuario, contados):
     if cierre.diferencia != 0:
         auditar(usuario, "cierre_caja_con_diferencia", cierre=cierre.pk, diferencia=str(cierre.diferencia))
     return cierre
+
+def opciones_de(grupo):
+    """Devuelve las opciones disponibles de un grupo de combo como tuplas (tipo, objeto)."""
+    return [("p", o) for o in grupo.opciones.all() if o.activo]

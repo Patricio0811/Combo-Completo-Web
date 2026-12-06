@@ -203,3 +203,19 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 /* Cocina: componentes de un combo */
 .ticket .componente-cocina{margin:4px 0 6px 14px;padding-left:10px;border-left:4px solid var(--mostaza);display:grid;gap:1px}
 .ticket .comp-nombre{font-weight:700;font-size:1.1rem}
+
+/* Productos personalizados de un componente de combo */
+.bloque-pers{border-top:2px dashed var(--linea);padding-top:10px;display:grid;gap:8px}
+.pers{border:2px solid var(--tinta);border-radius:var(--radio);padding:12px;margin-bottom:10px;display:grid;gap:10px;background:var(--papel)}
+.lista-pers{display:grid}
+.tabla-ing select,.tabla-ing input{min-width:150px}
+
+/* Productos agrupados por categoría */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
+.chips .btn[aria-pressed="true"]{background:var(--tinta);color:var(--papel)}
+.categoria-lista{margin-bottom:22px;scroll-margin-top:12px}
+.categoria-lista h2{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding-bottom:6px;border-bottom:3px solid var(--tinta)}
+.categoria-lista h2 .etq{font-size:.85rem}
+.categorias-panel{margin-top:26px}
+.categorias{display:grid;gap:18px}
+.categoria h3{margin:0 0 8px;padding-bottom:4px;border-bottom:3px solid var(--tinta);font:700 1.1rem var(--ticket)}

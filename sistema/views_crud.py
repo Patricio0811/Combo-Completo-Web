@@ -1,15 +1,16 @@
-"""CRUD de Productos (con su receta de insumos) e Insumos, con vistas basadas en clases (solo administrador)."""
+"""CRUD de Productos (con su receta y su categoría), Categorías e Insumos, con vistas basadas en clases (solo administrador)."""
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
 from django.db.models import Count, ProtectedError
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
+from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
-from .forms import InsumoForm, ProductoForm, RecetaFormSet, ComponenteComboFormSet
+from .forms import CategoriaForm, InsumoForm, ProductoForm, RecetaFormSet, ComponenteComboFormSet
 from .forms_agregados import AgregadoForm, RecetaAgregadoFormSet
-from .models import ComponenteCombo, Agregado, Insumo, Producto
+from .models import Agregado, Categoria, ComponenteCombo, Insumo, Producto
 from .services import auditar
 
 
@@ -42,10 +43,11 @@ class _Crud(SoloAdminMixin):
 class _Borrar(SoloAdminMixin, DeleteView):
     template_name = "sistema/crud_borrar.html"
     etiqueta = ""
+    aviso = ""      # texto propio de lo que se elimina; si queda vacío se muestra el aviso general
 
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
-        ctx.update(etiqueta=self.etiqueta, volver=self.success_url)
+        ctx.update(etiqueta=self.etiqueta, volver=self.success_url, aviso=self.aviso)
         return ctx
 
     def form_valid(self, form):
@@ -68,12 +70,63 @@ class ProductoLista(SoloAdminMixin, ListView):
 
     def get_queryset(self):
         return (Producto.objects.annotate(n_insumos=Count("recetas"))
-                .prefetch_related("recetas__insumo", "componentes__opciones").order_by("-activo", "nombre"))
+                .prefetch_related("recetas__insumo", "componentes__opciones", "componentes__personalizadas")
+                .order_by("-activo", "nombre"))
 
     def get_context_data(self, **kw):
         ctx = super().get_context_data(**kw)
         ctx["agregados"] = (Agregado.objects.annotate(n_insumos=Count("recetas"))
                             .prefetch_related("recetas__insumo").order_by("-activo", "nombre"))
+        # Productos agrupados por categoría (en el orden de las categorías); al final, los que no tienen categoría.
+        # order_by explícito: con Count() Django ignora el orden por defecto del modelo.
+        categorias = list(Categoria.objects.annotate(n=Count("productos")).order_by("orden", "nombre"))
+        por_categoria = {c.pk: [] for c in categorias}
+        sin_categoria = []
+        for p in ctx["productos"]:
+            (por_categoria[p.categoria_id] if p.categoria_id in por_categoria else sin_categoria).append(p)
+        ctx["categorias"] = categorias
+        ctx["grupos"] = [{"categoria": c, "productos": por_categoria[c.pk]} for c in categorias if por_categoria[c.pk]]
+        ctx["sin_categoria"] = sin_categoria
+        return ctx
+
+
+class ProductoCategoria(SoloAdminMixin, View):
+    """Cambia la categoría de un producto desde la lista (sin abrir el formulario completo)."""
+
+    def post(self, request, pk):
+        producto = get_object_or_404(Producto, pk=pk)
+        valor = request.POST.get("categoria", "").strip()
+        if valor == "":
+            producto.categoria = None
+        elif valor.isdigit() and Categoria.objects.filter(pk=int(valor)).exists():
+            producto.categoria = Categoria.objects.get(pk=int(valor))
+        else:
+            messages.error(request, "Esa categoría no existe.")
+            return redirect("productos")
+        producto.save(update_fields=["categoria"])
+        messages.success(request, f"«{producto}» ahora está en {producto.categoria or 'Sin categoría'}.")
+        return redirect("productos")
+
+
+# ---- Categorías (tipos de producto) ----
+class CategoriaCrear(_Crud, CreateView):
+    model, form_class, etiqueta = Categoria, CategoriaForm, "Categoría"
+    success_url = reverse_lazy("productos")
+
+
+class CategoriaEditar(_Crud, UpdateView):
+    model, form_class, etiqueta = Categoria, CategoriaForm, "Categoría"
+    success_url = reverse_lazy("productos")
+
+
+class CategoriaEliminar(_Borrar):
+    model, etiqueta, success_url = Categoria, "Categoría", reverse_lazy("productos")
+
+    def get_context_data(self, **kw):
+        ctx = super().get_context_data(**kw)
+        n = self.object.productos.count()
+        ctx["aviso"] = (f"Los {n} producto{'s' if n != 1 else ''} de esta categoría no se eliminan: quedan «Sin categoría»."
+                        if n else "Esta categoría no tiene productos.")
         return ctx
 
 
@@ -98,6 +151,7 @@ class _ProductoGuardar(_Crud):
             ctx["recetas"] = self._recetas(enviado)
         if "componentes" not in kw:
             ctx["componentes"] = self._componentes(enviado)
+        ctx["insumos"] = Insumo.objects.all()      # para elegir los ingredientes de un producto personalizado
         return ctx
 
     def form_valid(self, form):

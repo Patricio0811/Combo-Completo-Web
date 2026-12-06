@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 
-from sistema.models import ComponenteCombo, Agregado, Insumo, Producto, Receta, RecetaAgregado, Usuario
+from sistema.models import Categoria, ComponenteCombo, IngredienteOpcion, OpcionPersonalizada, Agregado, Insumo, Producto, Receta, RecetaAgregado, Usuario
 
 USUARIOS = [("cocina", "Cocina de prueba"), ("admin", "Administrador de prueba")]
 INSUMOS = {"Pan de completo": ("un", 100, 20), "Vienesa": ("un", 100, 20), "Palta": ("kg", 8, 2),
@@ -51,9 +51,29 @@ class Command(BaseCommand):
             "precio": 5500, "detalle": "2 completos a elección (italiano o as)."})
         grupo, _ = ComponenteCombo.objects.get_or_create(combo=combo, nombre="Completo", defaults={"cantidad": 2})
         grupo.opciones.set(Producto.objects.filter(nombre__in=("Completo italiano", "Completo as")))
+        # Combo con un producto PERSONALIZADO (creado dentro del combo, sin registrarlo en el menú): el garzón puede
+        # quitarle la palta o el tomate al pedirlo.
+        churrasco, _ = Producto.objects.get_or_create(nombre="Combo Churrasco", defaults={
+            "precio": 6500, "detalle": "Churrasco italiano (o hamburguesa) más una bebida."})
+        plato, _ = ComponenteCombo.objects.get_or_create(combo=churrasco, nombre="Plato", defaults={"cantidad": 1})
+        plato.opciones.set(Producto.objects.filter(nombre="Hamburguesa"))
+        opcion, creada = OpcionPersonalizada.objects.get_or_create(
+            componente=plato, nombre="Churrasco italiano", defaults={"detalle": "Churrasco con palta, tomate y mayonesa."})
+        if creada:
+            for insumo, cantidad in (("Pan de hamburguesa", "1"), ("Carne de hamburguesa", "1"), ("Palta", "0.05"),
+                                     ("Tomate", "0.04"), ("Mayonesa", "0.02")):
+                IngredienteOpcion.objects.create(opcion=opcion, insumo=insumos[insumo], cantidad_por_unidad=Decimal(cantidad))
+        bebida_grupo, _ = ComponenteCombo.objects.get_or_create(combo=churrasco, nombre="Bebida", defaults={"cantidad": 1})
+        bebida_grupo.opciones.set(Producto.objects.filter(nombre="Bebida"))
         for nombre, (precio, receta) in AGREGADOS.items():
             extra, _ = Agregado.objects.get_or_create(nombre=nombre, defaults={"precio": precio})
             for ins, cant in receta.items():
                 RecetaAgregado.objects.get_or_create(agregado=extra, insumo=insumos[ins],
                                                      defaults={"cantidad_por_unidad": Decimal(str(cant))})
-        self.stdout.write(self.style.SUCCESS("Listo. Usuarios, productos, agregados, insumos y recetas de ejemplo."))
+        # Categorías (tipos de producto) y asignación de los productos de ejemplo.
+        categorias = {n: Categoria.objects.get_or_create(nombre=n, defaults={"orden": i})[0]
+                      for i, n in enumerate(("Completos", "Combos", "Pichangas", "Porciones", "Milanesas", "Sándwiches"), start=1)}
+        for nombre, categoria in (("Completo italiano", "Completos"), ("Completo as", "Completos"), ("Combo 2", "Combos"),
+                                  ("Combo Churrasco", "Combos"), ("Hamburguesa", "Sándwiches"), ("Papas fritas", "Porciones")):
+            Producto.objects.filter(nombre=nombre, categoria__isnull=True).update(categoria=categorias[categoria])
+        self.stdout.write(self.style.SUCCESS("Listo. Usuarios, categorías, productos, agregados, insumos y recetas de ejemplo."))

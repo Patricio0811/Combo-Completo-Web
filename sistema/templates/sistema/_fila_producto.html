@@ -1,0 +1,7 @@
+{% load sistema_extras %}
+  <tr><td>{{ p.nombre }}{% if p.componentes.all %}<br><span class="etq combo">Combo</span>{% endif %}</td><td>{{ p.detalle|default:"—"|truncatechars:60 }}{% for g in p.componentes.all %}<br><small>{{ g.cantidad }} × {{ g.nombre }}: {% for o in g.opciones.all %}{{ o.nombre }}{% if not forloop.last or g.personalizadas.all %} / {% endif %}{% endfor %}{% for o in g.personalizadas.all %}{{ o.nombre }} (a mano){% if not forloop.last %} / {% endif %}{% endfor %}</small>{% endfor %}</td><td class="num">${{ p.precio|clp }}</td>
+    <td>{% for r in p.recetas.all %}{{ r.insumo.nombre }} ({{ r.cantidad_por_unidad|floatformat:"-3" }} {{ r.insumo.unidad }}){% if not forloop.last %}, {% endif %}{% empty %}<span class="mal">Ninguno: no descuenta stock</span>{% endfor %}</td>
+    <td>{% if p.activo %}<span class="etq bien">Activo</span>{% else %}<span class="etq mal">Inactivo</span>{% endif %}</td>
+    <td><form method="post" action="{% url 'producto_categoria' p.pk %}" class="en-linea">{% csrf_token %}<select name="categoria" aria-label="Categoría de {{ p.nombre }}"><option value="">— Sin categoría —</option>{% for c in categorias %}<option value="{{ c.pk }}"{% if c.pk == p.categoria_id %} selected{% endif %}>{{ c.nombre }}</option>{% endfor %}</select><button class="btn chico">Mover</button></form></td>
+    <td><a class="btn chico" href="{% url 'producto_editar' p.pk %}">Editar</a>
+        <a class="btn chico peligro" href="{% url 'producto_eliminar' p.pk %}">Eliminar</a></td></tr>
