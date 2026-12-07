@@ -1,5 +1,6 @@
 """Categorías (tipos de producto): la lista de Productos y la pantalla del garzón agrupan por categoría, y cada
 producto se puede asignar a una."""
+from io import StringIO
 import importlib
 import json
 import re
@@ -301,7 +302,7 @@ class PantallaDelGarzonTests(CategoriasBase):
 class DatosDeEjemploTests(CategoriasBase):
     def test_cargar_datos_deja_las_categorias_y_asigna_los_productos(self):
         Producto.objects.all().delete(); Categoria.objects.all().delete()
-        call_command("cargar_datos", stdout=open("/dev/null", "w"))
+        call_command("cargar_datos", stdout=StringIO())
         nombres = list(Categoria.objects.values_list("nombre", flat=True))
         self.assertEqual(nombres, ["Completos", "Combos", "Pichangas", "Porciones", "Milanesas", "Sándwiches"])
         por = {p.nombre: (p.categoria.nombre if p.categoria_id else None) for p in Producto.objects.all()}
