@@ -89,6 +89,8 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 .filtros{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:14px} .filtros label{min-width:150px}
 .resumen{font:700 1.3rem var(--ticket);margin:8px 0 14px}
 .cobro{padding:12px 0;border-bottom:1px solid var(--linea)} .cobro p{margin:4px 0}
+.ya-pagados{margin-top:14px}
+.ticket .etq.combo{margin-left:8px}
 .vacio{padding:18px;text-align:center;color:var(--suave);border:2px dashed var(--linea);border-radius:var(--radio)}
 
 /* Toma de pedidos (tablet) */

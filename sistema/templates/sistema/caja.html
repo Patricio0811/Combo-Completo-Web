@@ -9,7 +9,8 @@
   {% for p in pendientes %}
   <article class="cobro">
     <header><strong>#{{ p.pk }}</strong> {{ p.canal }} · {{ p.referencia }} <span class="suave">{{ p.fecha_hora|time:"H:i" }}</span></header>
-    <p>Saldo <strong>${{ p.saldo|clp }}</strong> de ${{ p.total|clp }}</p>
+    <p>Saldo <strong>${{ p.saldo|clp }}</strong> de ${{ p.total|clp }} <a class="btn chico" href="{% url 'caja_agregar' p.pk %}" aria-label="Agregar productos al pedido {{ p.pk }}">Agregar productos</a></p>
+    {% if p.pedidodomicilio.costo_envio %}<p class="ayuda">Carrera ${{ p.pedidodomicilio.costo_envio|clp }}: {% if p.pedidodomicilio.sumar_envio %}incluida en el total{% else %}no incluida en el total{% endif %}</p>{% endif %}
     <form method="post" class="en-linea">{% csrf_token %}<input type="hidden" name="accion" value="pago"><input type="hidden" name="pedido" value="{{ p.pk }}">
       <select name="metodo" aria-label="Método de pago">{% for v, n in metodos %}<option value="{{ v }}">{{ n }}</option>{% endfor %}</select>
       <span class="moneda"><input name="monto" data-tipo="entero" inputmode="numeric" maxlength="9" value="{{ p.saldo|floatformat:'0' }}" size="8" aria-label="Monto a cobrar"></span>
@@ -18,16 +19,22 @@
     <form method="post" class="en-linea">{% csrf_token %}<input type="hidden" name="accion" value="anular"><input type="hidden" name="pedido" value="{{ p.pk }}">
       <input name="motivo" placeholder="Motivo de anulación" aria-label="Motivo de anulación" required>
       {% if p.cobrado %}<select name="metodo_devolucion" aria-label="Cómo se devuelve el dinero"><option value="">Devolver por el mismo medio</option>{% for v, n in metodos %}<option value="{{ v }}">Devolver en {{ n|lower }}</option>{% endfor %}</select>{% endif %}
-      <label class="check"><input type="checkbox" name="reponer"{% if p.comanda.estado == "pendiente" %} checked{% endif %}> Reponer ingredientes</label><button class="btn peligro chico">Anular pedido</button></form>
+      <label class="check"><input type="checkbox" name="reponer"{% if p.sin_preparar %} checked{% endif %}> Reponer ingredientes</label><button class="btn peligro chico">Anular pedido</button></form>
     {% endif %}
   </article>
   {% empty %}<p class="vacio">No hay pedidos con saldo pendiente.</p>{% endfor %}
+  {% if cobrados %}
+  <details class="desplegable ya-pagados"><summary><strong>Agregar a un pedido ya pagado</strong></summary>
+    <p class="ayuda">Pedidos de las últimas 24 horas. Al agregar algo, el pedido vuelve a «por cobrar» con la diferencia.</p>
+    <ul class="plano">{% for p in cobrados %}<li>#{{ p.pk }} {{ p.canal }} · {{ p.referencia }} · ${{ p.total|clp }} <a class="btn chico" href="{% url 'caja_agregar' p.pk %}" aria-label="Agregar productos al pedido {{ p.pk }}">Agregar productos</a></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
   {% if es_admin %}
   <h3>Anular un pedido pagado y devolver el dinero</h3>
   {% if pagados %}
   <p class="ayuda">Pedidos con pagos de los últimos 7 días. La devolución se descuenta de la caja actual y queda en auditoría. «Reponer ingredientes» se marca sola si la cocina aún no empieza el pedido; déjala sin marcar si la comida ya se preparó.</p>
   <form method="post" class="en-linea">{% csrf_token %}<input type="hidden" name="accion" value="anular">
-    <select name="pedido" aria-label="Pedido pagado" required onchange="this.form.reponer.checked = this.selectedOptions[0].dataset.sinPreparar === '1'"><option value="">— Elige un pedido —</option>{% for p in pagados %}<option value="{{ p.pk }}"{% if p.comanda.estado == "pendiente" %} data-sin-preparar="1"{% endif %}>#{{ p.pk }} · {{ p.canal }} {{ p.referencia }} · ${{ p.cobrado|clp }} · {{ p.fecha_hora|date:"d/m H:i" }}</option>{% endfor %}</select>
+    <select name="pedido" aria-label="Pedido pagado" required onchange="this.form.reponer.checked = this.selectedOptions[0].dataset.sinPreparar === '1'"><option value="">— Elige un pedido —</option>{% for p in pagados %}<option value="{{ p.pk }}"{% if p.sin_preparar %} data-sin-preparar="1"{% endif %}>#{{ p.pk }} · {{ p.canal }} {{ p.referencia }} · ${{ p.cobrado|clp }} · {{ p.fecha_hora|date:"d/m H:i" }}</option>{% endfor %}</select>
     <select name="metodo_devolucion" aria-label="Cómo se devuelve el dinero"><option value="">Devolver por el mismo medio</option>{% for v, n in metodos %}<option value="{{ v }}">Devolver en {{ n|lower }}</option>{% endfor %}</select>
     <input name="motivo" placeholder="Motivo de la devolución" aria-label="Motivo de la devolución" required>
     <label class="check"><input type="checkbox" name="reponer" autocomplete="off"> Reponer ingredientes</label>

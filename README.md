@@ -70,9 +70,9 @@ No hay registro público: el administrador crea las demás cuentas (garzón, caj
 
 | Rol | Pantalla | Qué hace |
 |---|---|---|
-| Garzón (o administrador) | `/garzon/` | Pedido en una pantalla: canal obligatorio (Retiro o Domicilio) → datos → productos y agregados opcionales. Retiro pide el nombre de quien retira; Domicilio pide nombre, teléfono, dirección y costo de envío. Aviso de "pedido listo" |
+| Garzón (o administrador) | `/garzon/` | Pedido en una pantalla: canal obligatorio (Retiro o Domicilio) → datos → productos y agregados opcionales. Retiro pide el nombre de quien retira; Domicilio pide nombre, teléfono, dirección y costo de envío; la casilla «Sumar la carrera al total» decide si el envío se cobra dentro del pedido. Aviso de "pedido listo" |
 | Cocina | `/cocina/` | Comandas por hora de llegada, se actualiza cada 2 s. «Ver detalle» amplía la comanda y muestra qué contiene cada producto y los insumos que usa |
-| Cajero | `/caja/` | Cobro por medio de pago y cierre de caja |
+| Cajero | `/caja/` | Cobro por medio de pago y cierre de caja. «Agregar productos» suma productos o agregados a un pedido de las últimas 24 horas (aunque ya esté pagado): sube el total, descuenta el inventario y avisa a la cocina |
 | Administrador | `/productos/` | CRUD de productos: nombre, precio, detalle (qué contiene) y receta (insumos del inventario que se descuentan al vender) |
 | Administrador | `/productos/` → Categorías | Crear, renombrar, ordenar y eliminar categorías del menú |
 | Administrador | `/productos/` → Agregados | CRUD de agregados con precio y receta; el stock se descuenta al venderlos |

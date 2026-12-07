@@ -189,8 +189,14 @@ class Pedido(models.Model):
         suma = sum((d.subtotal() for d in self.detalles.all()), Decimal(0))
         suma += sum((a.subtotal() for a in self.agregados.all()), Decimal(0))
         if hasattr(self, "pedidodomicilio"):
-            suma += self.pedidodomicilio.costo_envio
+            if self.pedidodomicilio.sumar_envio:
+                suma += self.pedidodomicilio.costo_envio
         return suma
+
+    def sin_preparar(self):
+        """La cocina todavía no empieza nada. Un pedido reabierto desde caja vuelve a «pendiente», pero lo anterior ya se preparó."""
+        return (hasattr(self, "comanda") and self.comanda.estado == "pendiente"
+                and not self.detalles.filter(listo=True).exists())
 
     def pagado(self):
         return sum((p.monto for p in self.pagos.all()), Decimal(0))
@@ -212,6 +218,7 @@ class PedidoRetiro(Pedido):
 
 class PedidoDomicilio(Pedido):
     costo_envio = models.DecimalField(max_digits=10, decimal_places=0, default=0)
+    sumar_envio = models.BooleanField(default=True)      # False: la carrera se anota, pero no entra en el total del pedido
     cliente = models.ForeignKey(Cliente, on_delete=models.PROTECT, related_name="pedidos")
 
 
@@ -222,6 +229,8 @@ class DetallePedido(models.Model):
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=0)
     # Ingredientes que se quitan en ESTA línea del pedido («completo sin palta»): no se descuentan del inventario.
     sin_insumos = models.ManyToManyField(Insumo, blank=True, related_name="quitado_en_detalles")
+    agregado_en_caja = models.BooleanField(default=False)   # se sumó después de crear el pedido: la cocina lo ve como NUEVO
+    listo = models.BooleanField(default=False)              # ya preparado cuando la comanda se reabrió: no se muestra otra vez
 
     def subtotal(self):
         return self.precio_unitario * self.cantidad
@@ -254,6 +263,8 @@ class DetalleAgregado(models.Model):
     agregado = models.ForeignKey(Agregado, on_delete=models.PROTECT)
     cantidad = models.PositiveIntegerField()
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=0)
+    agregado_en_caja = models.BooleanField(default=False)   # igual que en DetallePedido
+    listo = models.BooleanField(default=False)
 
     def subtotal(self):
         return self.precio_unitario * self.cantidad

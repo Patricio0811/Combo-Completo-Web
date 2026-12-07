@@ -2,6 +2,7 @@
   const productos = JSON.parse(document.getElementById("datos-productos").textContent);
   const agregados = JSON.parse(document.getElementById("datos-agregados").textContent);
   const $ = (id) => document.getElementById(id);
+  const edicion = $("edicion");   // caja: se suman productos a un pedido que ya existe (no hay canal ni datos)
   const clp = (n) => "$" + Math.round(n).toLocaleString("es-CL");
   const lineas = [];         // {id, producto, cantidad, sin:Set, ags:Map, slots:[...]|null, slotAbierto}
   const sueltos = new Map(); // agregados sueltos de todo el pedido: id -> cantidad
@@ -246,7 +247,8 @@
       fila.append(el("span", "", nombre), ctl, el("span", "num", clp(a.precio * cant)));
       li.append(fila); ul.append(li);
     });
-    if (canalActual() === "domicilio") total += Number($("f-denvio").value) || 0;
+    if (edicion) total += Number(edicion.dataset.total);
+    if (canalActual() === "domicilio" && $("f-dsumar").checked) total += Number($("f-denvio").value) || 0;
     $("total").textContent = clp(total);
     validar();
     if (foco) { const c = ul.querySelector(`[data-foco="${foco}"]`); if (c && !c.disabled) c.focus(); foco = null; }
@@ -266,6 +268,7 @@
   document.querySelectorAll(".datos input, #f-obs").forEach((i) => i.addEventListener("input", pintar));
 
   function faltante() {
+    if (edicion) return lineas.length || sueltos.size ? "" : "Elige al menos un producto o agregado.";
     const c = canalActual();
     if (!c) return "Elige el canal de venta.";
     if (!lineas.length) return "Agrega al menos un producto.";
@@ -277,20 +280,20 @@
   function validar() {
     const f = faltante();
     $("enviar").disabled = !!f;
-    $("motivo").textContent = f || "Listo para enviar.";
+    $("motivo").textContent = f || (edicion ? "Listo para agregar." : "Listo para enviar.");
   }
 
   // ---- enviar ----
   $("enviar").addEventListener("click", async () => {
     const c = canalActual(); const err = $("error"); err.hidden = true;
-    const datos = c === "retiro" ? { nombre: $("f-retiro").value }
-      : { nombre: $("f-dnombre").value, telefono: $("f-dtel").value, direccion: $("f-ddir").value, envio: $("f-denvio").value };
+    const datos = edicion ? null : c === "retiro" ? { nombre: $("f-retiro").value }
+      : { nombre: $("f-dnombre").value, telefono: $("f-dtel").value, direccion: $("f-ddir").value, envio: $("f-denvio").value, sumar_envio: $("f-dsumar").checked };
     $("enviar").disabled = true;
     try {
       fusionar(); abierta = null;
-      const r = await fetch("/api/pedidos/", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+      const r = await fetch(edicion ? edicion.dataset.url : "/api/pedidos/", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
         body: JSON.stringify({
-          canal: c, datos, observaciones: $("f-obs").value,
+          ...(edicion ? {} : { canal: c, datos, observaciones: $("f-obs").value }),
           items: lineas.map((l) => ({ producto: l.producto, cantidad: l.cantidad, sin: [...l.sin],
             agregados: conAgregados(l).map(([agregado, cantidad]) => ({ agregado, cantidad })),
             ...(l.slots ? { componentes: l.slots.map((s) => ({ grupo: s.grupo, posicion: s.posicion, ...(s.eleccion.startsWith("p:") ? { producto: Number(s.eleccion.slice(2)) } : { opcion: Number(s.eleccion.slice(2)) }), sin: [...s.sin],
@@ -299,11 +302,12 @@
         }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "No se pudo enviar el pedido.");
+      if (edicion) { location.href = edicion.dataset.volver; return; }
       const seg = Math.round((Date.now() - inicio) / 1000);
       $("cronometro").textContent = `Pedido #${d.id} enviado a cocina en ${seg} s` + (seg <= 30 ? "." : " (la meta es 30 s).");
       lineas.length = 0; sueltos.clear(); abierta = null; inicio = null;
       document.querySelectorAll('input[name="canal"]').forEach((x) => (x.checked = false));
-      document.querySelectorAll(".datos input, #f-obs").forEach((i) => (i.value = i.id === "f-denvio" ? "0" : ""));
+      document.querySelectorAll(".datos input, #f-obs").forEach((i) => { if (i.type === "checkbox") i.checked = true; else i.value = i.id === "f-denvio" ? "0" : ""; });
       $("datos-canal").hidden = true; pintar();
     } catch (e) { err.textContent = e.message; err.hidden = false; validar(); }
   });
@@ -322,6 +326,6 @@
       });
     } catch (_) { /* reintenta en el próximo ciclo */ }
   }
-  listos(); setInterval(listos, 3000);
+  if (!edicion) { listos(); setInterval(listos, 3000); }
   pintar();
 })();

@@ -1,9 +1,11 @@
 """Reglas de negocio. Las vistas solo validan permisos y llaman a estas funciones."""
 import re
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Sum
+from django.utils import timezone
 
 from .models import (
     DetalleComponente, IngredienteOpcion,
@@ -186,6 +188,58 @@ def _leer_items(items):
     return lineas
 
 
+def _leer_extras(items, agregados):
+    """Agregados (sueltos, de una línea o de un componente) que se usan; todos deben existir y estar activos."""
+    ids_agregados = ({a for a, _ in agregados} | {a for _, _, _, propios, _ in items for a, _ in propios}
+                     | {a for _, _, _, _, comps in items for c in (comps or []) for a, _ in c["agregados"]})
+    extras = Agregado.objects.in_bulk(ids_agregados)
+    for aid in ids_agregados:
+        extra = extras.get(aid)
+        if not extra or not extra.activo:
+            raise ErrorNegocio("Hay un agregado que no existe o está inactivo.")
+    return extras
+
+
+def _guardar_lineas(pedido, items, agregados, extras, en_caja=False):
+    """Guarda productos y agregados en el pedido. Devuelve los ids creados: (detalles, agregados)."""
+    detalles, creados = [], []
+
+    def guardar_extra(extra, cantidad, **destino):
+        creados.append(DetalleAgregado.objects.create(
+            pedido=pedido, agregado=extra, cantidad=cantidad, precio_unitario=extra.precio,
+            agregado_en_caja=en_caja, **destino).pk)
+
+    productos = Producto.objects.in_bulk([p for p, _, _, _, _ in items])
+    for pid, cant, quitar, propios, comps in items:
+        prod = productos.get(pid)
+        if not prod or not prod.activo:
+            raise ErrorNegocio("Hay un producto que no existe o está inactivo.")
+        ingredientes = {r.insumo_id for r in prod.recetas.all()}
+        if not quitar <= ingredientes:
+            raise ErrorNegocio(f"«{prod.nombre}» no lleva ese ingrediente: no se puede quitar.")
+        detalle = DetallePedido.objects.create(pedido=pedido, producto=prod, cantidad=cant, precio_unitario=prod.precio,
+                                               agregado_en_caja=en_caja)
+        detalles.append(detalle.pk)
+        if quitar:
+            detalle.sin_insumos.set(quitar)
+        for aid, por_unidad in propios:      # los agregados de una línea se aplican a cada unidad de esa línea
+            extra = extras[aid]
+            guardar_extra(extra, por_unidad * cant, detalle=detalle)
+        for parte in _plan_componentes(prod, comps):     # combos: cada componente se guarda y se descuenta por separado
+            elegido = parte["producto"] or parte["opcion"]
+            dc = DetalleComponente.objects.create(detalle=detalle, grupo=parte["grupo"], nombre_grupo=parte["grupo"].nombre,
+                                                  posicion=parte["posicion"], producto=parte["producto"],
+                                                  opcion=parte["opcion"], nombre_elegido=elegido.nombre)
+            if parte["sin"]:
+                dc.sin_insumos.set(parte["sin"])
+            for aid, por_unidad in parte["agregados"]:
+                extra = extras[aid]
+                guardar_extra(extra, por_unidad * cant, detalle=detalle, componente=dc)
+    for aid, cantidad in agregados:
+        guardar_extra(extras[aid], cantidad)
+    return detalles, creados
+
+
 @transaction.atomic
 def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None):
     """Guarda el pedido, la comanda y los descuentos de stock en una sola transacción."""
@@ -195,13 +249,7 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
     if not items:
         raise ErrorNegocio("El pedido no tiene productos.")
     agregados = _leer_agregados(agregados)
-    ids_agregados = ({a for a, _ in agregados} | {a for _, _, _, propios, _ in items for a, _ in propios}
-                     | {a for _, _, _, _, comps in items for c in (comps or []) for a, _ in c["agregados"]})
-    extras = Agregado.objects.in_bulk(ids_agregados)
-    for aid in ids_agregados:
-        extra = extras.get(aid)
-        if not extra or not extra.activo:
-            raise ErrorNegocio("Hay un agregado que no existe o está inactivo.")
+    extras = _leer_extras(items, agregados)
     base = {"usuario": usuario, "observaciones": (observaciones or "")[:200]}
     if canal == "local":
         mesa = str(datos.get("mesa", "")).strip()
@@ -218,52 +266,61 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
         if not (nombre and tel and dire):
             raise ErrorNegocio("Para Domicilio indica nombre, teléfono y dirección.")
         envio = leer_entero(datos.get("envio") or "0", "Costo de envío")
+        sumar = datos.get("sumar_envio", True)
+        if not isinstance(sumar, bool):
+            raise ErrorNegocio("Indica si la carrera se suma al total del pedido.")
         cliente = Cliente.objects.create(nombre=nombre[:100], telefono=tel, direccion=dire)
-        pedido = PedidoDomicilio.objects.create(cliente=cliente, costo_envio=envio, **base)
+        pedido = PedidoDomicilio.objects.create(cliente=cliente, costo_envio=envio, sumar_envio=sumar, **base)
 
-    productos = Producto.objects.in_bulk([p for p, _, _, _, _ in items])
-    for pid, cant, quitar, propios, comps in items:
-        prod = productos.get(pid)
-        if not prod or not prod.activo:
-            raise ErrorNegocio("Hay un producto que no existe o está inactivo.")
-        ingredientes = {r.insumo_id for r in prod.recetas.all()}
-        if not quitar <= ingredientes:
-            raise ErrorNegocio(f"«{prod.nombre}» no lleva ese ingrediente: no se puede quitar.")
-        detalle = DetallePedido.objects.create(pedido=pedido, producto=prod, cantidad=cant, precio_unitario=prod.precio)
-        if quitar:
-            detalle.sin_insumos.set(quitar)
-        for aid, por_unidad in propios:      # los agregados de una línea se aplican a cada unidad de esa línea
-            extra = extras[aid]
-            DetalleAgregado.objects.create(pedido=pedido, detalle=detalle, agregado=extra,
-                                           cantidad=por_unidad * cant, precio_unitario=extra.precio)
-        for parte in _plan_componentes(prod, comps):     # combos: cada componente se guarda y se descuenta por separado
-            elegido = parte["producto"] or parte["opcion"]
-            dc = DetalleComponente.objects.create(detalle=detalle, grupo=parte["grupo"], nombre_grupo=parte["grupo"].nombre,
-                                                  posicion=parte["posicion"], producto=parte["producto"],
-                                                  opcion=parte["opcion"], nombre_elegido=elegido.nombre)
-            if parte["sin"]:
-                dc.sin_insumos.set(parte["sin"])
-            for aid, por_unidad in parte["agregados"]:
-                extra = extras[aid]
-                DetalleAgregado.objects.create(pedido=pedido, detalle=detalle, componente=dc, agregado=extra,
-                                               cantidad=por_unidad * cant, precio_unitario=extra.precio)
-    for aid, cantidad in agregados:
-        extra = extras[aid]
-        DetalleAgregado.objects.create(
-            pedido=pedido, agregado=extra, cantidad=cantidad, precio_unitario=extra.precio)
+    nuevos = _guardar_lineas(pedido, items, agregados, extras)
     pedido.total = pedido.calcular_total()
     pedido.save(update_fields=["total"])
     Comanda.objects.create(pedido=pedido)
-    descontar_insumos(pedido.pk)
+    descontar_insumos(pedido.pk, *nuevos)
+    return pedido
+
+
+def limite_caja():
+    """Caja trabaja con los pedidos de las últimas 24 horas."""
+    return timezone.now() - timedelta(days=1)
+
+
+@transaction.atomic
+def agregar_a_pedido(pedido_id, usuario, items, agregados=None):
+    """Caja suma productos a un pedido existente: sube el total, descuenta solo lo nuevo y avisa a la cocina.
+    Si la comanda ya estaba lista, se reabre únicamente con lo agregado."""
+    pedido = Pedido.objects.select_for_update().get(pk=pedido_id)
+    if pedido.estado == "anulado":
+        raise ErrorNegocio("El pedido está anulado: no se le pueden agregar productos.")
+    if pedido.fecha_hora < limite_caja():
+        raise ErrorNegocio("El pedido tiene más de 24 horas: crea un pedido nuevo.")
+    items, agregados = _leer_items(items or []), _leer_agregados(agregados)
+    if not items and not agregados:
+        raise ErrorNegocio("Elige al menos un producto o agregado.")
+    extras = _leer_extras(items, agregados)
+    comanda, _ = Comanda.objects.get_or_create(pedido=pedido)
+    if comanda.estado == "lista":
+        pedido.detalles.update(listo=True)
+        pedido.agregados.update(listo=True)
+        comanda.estado, comanda.hora_llegada = "pendiente", timezone.now()
+        comanda.save(update_fields=["estado", "hora_llegada"])
+        pedido.estado = "activo"
+    detalles, sumados = _guardar_lineas(pedido, items, agregados, extras, en_caja=True)
+    antes, pedido.total = pedido.total, pedido.calcular_total()
+    pedido.save(update_fields=["total", "estado"])
+    descontar_insumos(pedido.pk, detalles, sumados)
+    auditar(usuario, "pedido_editado_en_caja", pedido=pedido.pk, total_antes=str(antes), total=str(pedido.total),
+            agregado=[f"{d.cantidad} × {d.producto.nombre}" for d in pedido.detalles.filter(pk__in=detalles).select_related("producto")]
+            + [f"{a.cantidad} × {a.agregado.nombre}" for a in pedido.agregados.filter(pk__in=sumados).select_related("agregado")])
     return pedido
 
 
 @transaction.atomic
-def descontar_insumos(pedido_id):
-    """Descuenta insumos de productos y agregados, sin permitir stock insuficiente."""
+def descontar_insumos(pedido_id, detalles, agregados):
+    """Descuenta los insumos de esas líneas (ids) del pedido, sin permitir stock insuficiente."""
     pedido = Pedido.objects.get(pk=pedido_id)
     necesarios = {}
-    for detalle in pedido.detalles.select_related("producto").prefetch_related(
+    for detalle in pedido.detalles.filter(pk__in=detalles).select_related("producto").prefetch_related(
             "sin_insumos", "componentes__producto", "componentes__sin_insumos"):
         for comp in detalle.componentes.all():       # combos: la receta de cada componente, menos lo que se le quitó
             sin_comp = {i.pk for i in comp.sin_insumos.all()}
@@ -279,7 +336,7 @@ def descontar_insumos(pedido_id):
                 continue
             necesarios[receta.insumo_id] = (
                 necesarios.get(receta.insumo_id, Decimal(0)) + receta.cantidad_por_unidad * detalle.cantidad)
-    for detalle in pedido.agregados.select_related("agregado"):
+    for detalle in pedido.agregados.filter(pk__in=agregados).select_related("agregado"):
         for receta in RecetaAgregado.objects.filter(agregado=detalle.agregado):
             necesarios[receta.insumo_id] = (
                 necesarios.get(receta.insumo_id, Decimal(0)) + receta.cantidad_por_unidad * detalle.cantidad)
@@ -301,13 +358,20 @@ def descontar_insumos(pedido_id):
 
 
 @transaction.atomic
-def cambiar_estado_comanda(comanda, nuevo):
+def cambiar_estado_comanda(comanda, nuevo, vistos=None):
+    """«vistos»: cuántas líneas mostraba la pantalla de cocina. Si caja agregó algo justo antes, no se marca lista sin verlo."""
     # Se lee el estado actual (y se bloquea la fila): el pedido pudo anularse mientras la cocina lo tenía en pantalla.
     if Pedido.objects.select_for_update().get(pk=comanda.pedido_id).estado == "anulado":
         raise ErrorNegocio("El pedido fue anulado: no se puede cambiar su comanda.")
+    comanda.refresh_from_db(fields=["estado"])
     validos = {"pendiente": ("preparacion",), "preparacion": ("lista",)}
     if nuevo not in validos.get(comanda.estado, ()):
         raise ErrorNegocio("Cambio de estado no permitido.")
+    if nuevo == "lista" and vistos is not None:
+        pedido = comanda.pedido
+        if vistos != (pedido.detalles.filter(listo=False).count()
+                      + pedido.agregados.filter(listo=False, detalle__isnull=True).count()):
+            raise ErrorNegocio("Se agregaron productos a este pedido: revisa la comanda antes de marcarla lista.")
     comanda.estado = nuevo
     comanda.save(update_fields=["estado"])
     if nuevo == "lista":
@@ -324,9 +388,9 @@ def anular_pedido(pedido, usuario, motivo, metodo_devolucion="", reponer=True):
         raise ErrorNegocio("El pedido ya estaba anulado.")
     if not motivo.strip():
         raise ErrorNegocio("Indica el motivo de la anulación.")
-    salidas = MovimientoInventario.objects.filter(pedido=pedido, tipo="salida").select_related("insumo")
+    salidas = MovimientoInventario.objects.filter(pedido=pedido, tipo="salida").order_by("insumo_id", "pk")
     for mov in salidas if reponer else ():
-        insumo = mov.insumo
+        insumo = Insumo.objects.select_for_update().get(pk=mov.insumo_id)      # se relee: puede haber varias salidas del mismo insumo
         insumo.stock_actual += mov.cantidad
         insumo.save(update_fields=["stock_actual"])
         MovimientoInventario.objects.create(insumo=insumo, tipo="entrada", cantidad=mov.cantidad, pedido=pedido)

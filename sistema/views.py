@@ -39,8 +39,8 @@ def inicio(request):
 
 
 # ---------- Garzón (HU01) ----------
-@rol_requerido("garzon")
-def garzon(request):
+def _menu():
+    """Productos y agregados activos, para las pantallas donde se arma un pedido (garzón y caja)."""
     def _ingredientes(prod):
         return [{"id": r.insumo_id, "nombre": r.insumo.nombre} for r in prod.recetas.all()]
 
@@ -63,7 +63,12 @@ def garzon(request):
                      "componentes__personalizadas__ingredientes__insumo")]
     agregados = [{"id": a.pk, "nombre": a.nombre, "precio": int(a.precio)}
                  for a in Agregado.objects.filter(activo=True)]
-    return render(request, "sistema/garzon.html", {"productos": productos, "agregados": agregados})
+    return {"productos": productos, "agregados": agregados}
+
+
+@rol_requerido("garzon")
+def garzon(request):
+    return render(request, "sistema/garzon.html", _menu())
 
 
 @rol_requerido("garzon", api=True)
@@ -128,7 +133,7 @@ def _item_comanda(d):
     """Producto de la comanda con su detalle y los insumos que consume (para la vista ampliada de cocina)."""
     quitados = {i.pk: i.nombre for i in d.sin_insumos.all()}
     return {
-        "n": d.producto.nombre, "c": d.cantidad, "d": d.producto.detalle,
+        "n": d.producto.nombre, "c": d.cantidad, "d": d.producto.detalle, "nuevo": d.agregado_en_caja,
         "sin": sorted(quitados.values()),                                    # «SIN palta»: lo ve la cocina
         "ag": [{"n": a.agregado.nombre, "c": a.cantidad} for a in d.agregados_linea.all() if a.componente_id is None],
         "comp": [_componente_comanda(c, d.cantidad) for c in d.componentes.all()],
@@ -139,7 +144,7 @@ def _item_comanda(d):
 
 def _item_agregado(detalle):
     return {
-        "n": f"+ {detalle.agregado.nombre}", "c": detalle.cantidad, "d": "",
+        "n": f"+ {detalle.agregado.nombre}", "c": detalle.cantidad, "d": "", "nuevo": detalle.agregado_en_caja,
         "ins": [{"n": receta.insumo.nombre,
                  "c": _cantidad(receta.cantidad_por_unidad * detalle.cantidad),
                  "u": receta.insumo.unidad}
@@ -169,8 +174,9 @@ def api_comandas(request):
             "estado": c.estado, "obs": p.observaciones,
             "segundos": int((ahora - c.hora_llegada).total_seconds()),
             "hora": timezone.localtime(c.hora_llegada).strftime("%H:%M"),
-            "items": [_item_comanda(d) for d in p.detalles.all()]
-            + [_item_agregado(a) for a in p.agregados.all() if a.detalle_id is None],   # los de una línea van dentro de ella
+            "adicional": any(d.listo for d in p.detalles.all()),      # reabierta desde caja: solo se muestra lo nuevo
+            "items": [_item_comanda(d) for d in p.detalles.all() if not d.listo]
+            + [_item_agregado(a) for a in p.agregados.all() if a.detalle_id is None and not a.listo],   # los de una línea van dentro de ella
         })
     return JsonResponse({"comandas": data})
 
@@ -180,7 +186,8 @@ def api_comandas(request):
 def api_comanda_estado(request, pk):
     comanda = get_object_or_404(Comanda, pk=pk)
     try:
-        services.cambiar_estado_comanda(comanda, json.loads(request.body).get("estado"))
+        d = json.loads(request.body)
+        services.cambiar_estado_comanda(comanda, d.get("estado"), d.get("vistos"))
     except ErrorNegocio as e:
         return JsonResponse({"error": str(e)}, status=400)
     except (ValueError, AttributeError):
@@ -243,11 +250,12 @@ def caja(request):
         except ErrorNegocio as e:
             messages.error(request, str(e))
         return redirect("caja")
-    pendientes = (Pedido.objects.exclude(estado="anulado")
-                  .filter(fecha_hora__gte=timezone.now() - timedelta(days=1))
+    recientes = (Pedido.objects.exclude(estado="anulado")
+                  .filter(fecha_hora__gte=services.limite_caja())
                   .annotate(cobrado=Coalesce(Sum("pagos__monto"), Value(0), output_field=DecimalField()))
-                  .filter(total__gt=F("cobrado"))
                   .select_related("comanda", "pedidolocal", "pedidoretiro", "pedidodomicilio__cliente"))
+    cobrados = recientes.filter(total__lte=F("cobrado"))      # ya pagados: también se les puede agregar algo
+    pendientes = recientes.filter(total__gt=F("cobrado"))
     es_admin = request.user.tiene_rol("admin")
     pagados = []
     if es_admin:      # pedidos con pagos de los últimos 7 días que no están en «por cobrar»: se pueden anular y devolver
@@ -258,11 +266,37 @@ def caja(request):
     devoluciones = -(Pago.objects.filter(cierre__isnull=True, monto__lt=0).aggregate(t=Sum("monto"))["t"] or 0)
     esperado = services.resumen_caja()
     return render(request, "sistema/caja.html", {
-        "pendientes": pendientes, "es_admin": es_admin, "pagados": pagados, "devoluciones": devoluciones,
+        "pendientes": pendientes, "cobrados": cobrados, "es_admin": es_admin, "pagados": pagados, "devoluciones": devoluciones,
         "metodos": Pago.Metodo.choices,
         "esperado": [(m, n, esperado[m]) for m, n in Pago.Metodo.choices],
         "total_esperado": sum(esperado.values()), "cierres": CierreCaja.objects.all()[:5],
     })
+
+
+@rol_requerido("cajero")
+def caja_agregar(request, pk):
+    """El cajero suma productos o agregados a un pedido que ya existe."""
+    pedido = get_object_or_404(Pedido.objects.exclude(estado="anulado").filter(fecha_hora__gte=services.limite_caja()), pk=pk)
+    return render(request, "sistema/caja_agregar.html", {
+        **_menu(), "pedido": pedido, "detalles": pedido.detalles.select_related("producto"),
+        "extras": pedido.agregados.select_related("agregado"),
+    })
+
+
+@rol_requerido("cajero", api=True)
+@require_POST
+def api_pedido_agregar(request, pk):
+    try:
+        d = json.loads(request.body)
+        pedido = services.agregar_a_pedido(pk, request.user, d.get("items", []), d.get("agregados", []))
+    except Pedido.DoesNotExist:
+        return JsonResponse({"error": "Ese pedido no existe."}, status=404)
+    except ErrorNegocio as e:
+        return JsonResponse({"error": str(e)}, status=400)
+    except (ValueError, KeyError, TypeError, InvalidOperation, AttributeError):
+        return JsonResponse({"error": "Datos del pedido no válidos."}, status=400)
+    messages.success(request, f"Pedido #{pedido.pk} actualizado. Por cobrar: ${pedido.saldo():,.0f}.".replace(",", "."))
+    return JsonResponse({"id": pedido.pk, "total": int(pedido.total), "saldo": int(pedido.saldo())})
 
 
 # ---------- Reportes (HU05) ----------

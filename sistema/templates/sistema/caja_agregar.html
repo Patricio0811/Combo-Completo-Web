@@ -1,0 +1,41 @@
+{% extends "sistema/base.html" %}
+{% load static sistema_extras %}
+{% block titulo %}Agregar al pedido #{{ pedido.pk }} · El Combo Completo{% endblock %}
+{% block clase %}toma{% endblock %}
+{% block contenido %}
+<header class="encabezado">
+  <h1>Agregar al pedido #{{ pedido.pk }}</h1>
+  <p class="guia">{{ pedido.canal }} · {{ pedido.referencia }}. Lo que agregues se suma al total, se descuenta del inventario y se envía a cocina.</p>
+</header>
+<div class="toma-grid" id="edicion" data-url="{% url 'api_pedido_agregar' pedido.pk %}" data-volver="{% url 'caja' %}" data-total="{{ pedido.total|floatformat:'0u' }}">
+  <section>
+    <div class="bloque">
+      <h2>Productos</h2>
+      <p class="ayuda">Toca un producto para agregarlo. Usa «Personalizar» para quitarle ingredientes o sumarle agregados.</p>
+      <div class="chips" id="filtro-categorias" role="group" aria-label="Filtrar por tipo de producto" hidden></div>
+      <div id="productos" class="categorias"></div>
+      <h3>Agregados sueltos</h3>
+      <div class="productos" id="agregados"></div>
+    </div>
+  </section>
+  <aside class="comanda panel" aria-label="Pedido">
+    <h2>Ya está en el pedido</h2>
+    <ul class="plano">
+      {% for d in detalles %}<li>{{ d.cantidad }} × {{ d.producto.nombre }} · ${{ d.subtotal|clp }}</li>{% endfor %}
+      {% for a in extras %}<li>+ {{ a.cantidad }} × {{ a.agregado.nombre }} · ${{ a.subtotal|clp }}</li>{% endfor %}
+      {% if pedido.pedidodomicilio.costo_envio %}<li>Carrera · ${{ pedido.pedidodomicilio.costo_envio|clp }}{% if not pedido.pedidodomicilio.sumar_envio %} (no incluida en el total){% endif %}</li>{% endif %}
+    </ul>
+    <p>Total actual <strong>${{ pedido.total|clp }}</strong> · por cobrar <strong>${{ pedido.saldo|clp }}</strong></p>
+    <h2>Se agrega</h2>
+    <ul id="lineas" class="lineas"></ul>
+    <p class="total">Nuevo total <strong id="total"></strong></p>
+    <p id="motivo" class="ayuda" role="status"></p>
+    <button id="enviar" class="btn primario grande" disabled>Agregar al pedido</button>
+    <a class="btn" href="{% url 'caja' %}">Volver sin cambios</a>
+    <p id="error" class="aviso error" hidden></p>
+  </aside>
+</div>
+{{ productos|json_script:"datos-productos" }}
+{{ agregados|json_script:"datos-agregados" }}
+{% endblock %}
+{% block js %}<script src="{% static 'sistema/garzon.js' %}"></script>{% endblock %}

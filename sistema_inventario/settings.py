@@ -138,7 +138,7 @@ STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
-    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'},
+    'staticfiles': {'BACKEND': 'sistema_inventario.estaticos.EstaticosConVersion'},
 }
 FIELD_ENCRYPTION_KEY = os.environ.get('FIELD_ENCRYPTION_KEY') or None
 

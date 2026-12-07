@@ -10,8 +10,8 @@
   const mmss = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
   const el = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto !== undefined) e.textContent = texto; return e; };
 
-  async function cambiar(id, estado) {
-    await fetch(`/api/comandas/${id}/estado/`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() }, body: JSON.stringify({ estado }) });
+  async function cambiar(id, estado, vistos) {
+    await fetch(`/api/comandas/${id}/estado/`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() }, body: JSON.stringify({ estado, vistos }) });
     cargar();
   }
 
@@ -30,6 +30,7 @@
     c.items.forEach((i) => {
       const li = el("li");
       li.append(el("span", "linea-prod", `${i.c} × ${i.n}`));
+      if (i.nuevo) li.append(el("span", "etq combo", "NUEVO"));   // lo sumó la caja después de crear el pedido
       if (i.sin && i.sin.length) li.append(el("span", "sin", "SIN " + i.sin.join(", ")));   // ingredientes que se quitan
       (i.ag || []).forEach((a) => li.append(el("span", "mas", `+ ${a.n}${a.c > 1 ? ` ×${a.c}` : ""}`)));   // agregados del producto
       (i.comp || []).forEach((p) => {   // combos: cada componente (Completo 1, Completo 2…) con lo suyo, por separado
@@ -52,7 +53,9 @@
       }
       ul.append(li);
     });
-    a.append(h, ul);
+    a.append(h);
+    if (c.adicional) a.append(el("p", "obs", "Solo lo agregado: el resto del pedido ya se preparó."));
+    a.append(ul);
 
     if (c.obs) { const o = el("p", "obs", "Obs.: " + c.obs); a.append(o); }
     if (abierta) a.append(el("p", "ayuda", `Llegó a las ${c.hora} · ${c.items.reduce((s, i) => s + i.c, 0)} unidades en total`));
@@ -62,7 +65,7 @@
     ver.type = "button"; ver.setAttribute("aria-expanded", abierta);
     ver.addEventListener("click", () => { abierta ? abiertas.delete(c.id) : abiertas.add(c.id); cargar(); });
     const b = el("button", "btn primario", ETQ[c.estado]);
-    b.addEventListener("click", () => { abiertas.delete(c.id); cambiar(c.id, SIG[c.estado]); });
+    b.addEventListener("click", () => { abiertas.delete(c.id); cambiar(c.id, SIG[c.estado], c.items.length); });
     f.append(ver, b); a.append(f);
     return a;
   }
