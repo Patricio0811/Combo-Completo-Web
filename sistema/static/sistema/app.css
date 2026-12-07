@@ -214,9 +214,15 @@ ul.plano{list-style:none;padding:0;margin:0} ul.plano li{padding:8px 0;border-bo
 /* Productos agrupados por categoría */
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
 .chips .btn[aria-pressed="true"]{background:var(--tinta);color:var(--papel)}
-.categoria-lista{margin-bottom:22px;scroll-margin-top:12px}
-.categoria-lista h2{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding-bottom:6px;border-bottom:3px solid var(--tinta)}
+.categoria-lista{margin:10px 0}
+.categoria-lista h2{display:flex;align-items:center;gap:10px;margin:0}
 .categoria-lista h2 .etq{font-size:.85rem}
+.desplegable{background:var(--papel);border:2px solid var(--linea);border-radius:var(--radio);padding:0 14px}
+.desplegable[open]{border-color:var(--tinta);padding-bottom:14px}
+.desplegable summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;cursor:pointer;list-style:none}
+.desplegable summary::-webkit-details-marker{display:none}
+.desplegable summary::after{content:"";flex:none;width:9px;height:9px;margin:0 6px;border:solid var(--tinta);border-width:0 3px 3px 0;transform:rotate(45deg)}
+.desplegable[open] summary::after{transform:rotate(225deg)}
 .categorias-panel{margin-top:26px}
 .categorias{display:grid;gap:18px}
 .categoria h3{margin:0 0 8px;padding-bottom:4px;border-bottom:3px solid var(--tinta);font:700 1.1rem var(--ticket)}

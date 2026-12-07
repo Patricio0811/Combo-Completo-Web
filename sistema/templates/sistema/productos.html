@@ -2,31 +2,32 @@
 {% load sistema_extras %}
 {% block titulo %}Productos · El Combo Completo{% endblock %}
 {% block contenido %}
-<header class="encabezado"><h1>Productos</h1><p class="guia">Los productos están agrupados por categoría (tipo de producto). Los activos aparecen en la pantalla del garzón, también agrupados. Cambia la categoría de un producto con «Mover» o desde Editar. En «Insumos que usa» ves qué ingredientes del inventario se descuentan al vender cada producto.</p></header>
+<header class="encabezado"><h1>Productos</h1><p class="guia">Los productos están en listas por categoría: toca una para abrirla o cerrarla. Los activos aparecen en la pantalla del garzón, también agrupados. Cambia la categoría de un producto con «Mover» o desde Editar. En «Insumos que usa» ves qué ingredientes del inventario se descuentan al vender cada producto.</p></header>
 <p class="en-linea"><a class="btn primario" href="{% url 'producto_crear' %}">Nuevo producto</a> <a class="btn" href="{% url 'categoria_crear' %}">Nueva categoría</a></p>
 {% if grupos or sin_categoria %}
-<nav class="chips" aria-label="Ir a una categoría">
-  {% for g in grupos %}<a class="btn chico" href="#cat-{{ g.categoria.pk }}">{{ g.categoria.nombre }} <span class="etq">{{ g.productos|length }}</span></a>{% endfor %}
-  {% if sin_categoria %}<a class="btn chico" href="#cat-sin">Sin categoría <span class="etq">{{ sin_categoria|length }}</span></a>{% endif %}
-</nav>
 {% for g in grupos %}
 <section class="categoria-lista" id="cat-{{ g.categoria.pk }}">
-  <h2>{{ g.categoria.nombre }} <span class="etq">{{ g.productos|length }}</span></h2>
+  <details class="desplegable" data-lista="cat-{{ g.categoria.pk }}">
+  <summary><h2>{{ g.categoria.nombre }} <span class="etq">{{ g.productos|length }}</span></h2></summary>
   {% include "sistema/_tabla_productos.html" with lista=g.productos %}
+  </details>
 </section>
 {% endfor %}
 {% if sin_categoria %}
 <section class="categoria-lista" id="cat-sin">
-  <h2>Sin categoría <span class="etq">{{ sin_categoria|length }}</span></h2>
+  <details class="desplegable" data-lista="cat-sin">
+  <summary><h2>Sin categoría <span class="etq">{{ sin_categoria|length }}</span></h2></summary>
   <p class="ayuda">Asígnales una categoría con «Mover» para que aparezcan agrupados.</p>
   {% include "sistema/_tabla_productos.html" with lista=sin_categoria %}
+  </details>
 </section>
 {% endif %}
 {% else %}
 <p class="vacio">No hay productos. Crea el primero con «Nuevo producto».</p>
 {% endif %}
-<section class="panel categorias-panel" id="categorias">
-  <h2>Categorías</h2>
+<section class="categoria-lista categorias-panel" id="categorias">
+  <details class="desplegable" data-lista="categorias">
+  <summary><h2>Administrar categorías <span class="etq">{{ categorias|length }}</span></h2></summary>
   <p class="ayuda">Tipos de producto con los que se agrupa el menú. Puedes crear las que necesites, renombrarlas o cambiar su orden. Al eliminar una categoría, sus productos no se borran: quedan «Sin categoría».</p>
   <div class="tabla-w"><table>
     <thead><tr><th>Categoría</th><th class="num">Orden</th><th class="num">Productos</th><th></th></tr></thead>
@@ -36,6 +37,24 @@
             <a class="btn chico peligro" href="{% url 'categoria_eliminar' c.pk %}">Eliminar</a></td></tr>
     {% empty %}<tr><td colspan="4" class="vacio">Aún no hay categorías. Crea la primera con «Nueva categoría».</td></tr>{% endfor %}</tbody>
   </table></div>
+  </details>
 </section>
 {% include "sistema/_agregados.html" %}
+{% endblock %}
+{% block js %}
+<script>
+// Recuerda qué listas están abiertas (en esta pestaña), para no perderlas al mover o editar un producto.
+(() => {
+  const CLAVE = "productos-listas-abiertas";
+  const listas = [...document.querySelectorAll("details[data-lista]")];
+  let abiertas = [];
+  try { abiertas = JSON.parse(sessionStorage.getItem(CLAVE)) || []; } catch (e) { /* sin almacenamiento: todas cerradas */ }
+  listas.forEach(d => {
+    d.open = abiertas.includes(d.dataset.lista);
+    d.addEventListener("toggle", () => {
+      try { sessionStorage.setItem(CLAVE, JSON.stringify(listas.filter(x => x.open).map(x => x.dataset.lista))); } catch (e) { /* nada */ }
+    });
+  });
+})();
+</script>
 {% endblock %}

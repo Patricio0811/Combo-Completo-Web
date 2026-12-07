@@ -135,6 +135,7 @@ En **Pedidos**, cada línea de la comanda tiene el botón **Personalizar**:
 
 Los productos se agrupan por **categoría** (tipo de producto) en la ventana de **Productos** y también en la pantalla donde el garzón toma el pedido. Vienen creadas: **Completos, Combos, Pichangas, Porciones, Milanesas y Sándwiches**.
 
+- **Listas desplegables:** en Productos, cada categoría es una lista que parte cerrada y muestra cuántos productos tiene. Abre solo las que te interesan; siguen abiertas al mover o editar un producto, mientras no cierres la pestaña. «Administrar categorías» y «Agregados» funcionan igual.
 - **Asignar un producto a una categoría:** desde la lista de Productos, con el selector de cada fila y el botón **Mover** (cambio rápido), o desde **Editar** (campo «Categoría»). Un producto puede quedar «Sin categoría».
 - **Administrar las categorías:** al final de la ventana de Productos están las categorías, con botones para **crear, renombrar, cambiar el orden y eliminar**. El nombre no puede repetirse (sin importar mayúsculas). El orden es un número entero de 0 a 99 (se muestran de menor a mayor). Al eliminar una categoría **sus productos no se borran**: quedan «Sin categoría».
 - **Pantalla del garzón:** los productos aparecen bajo el título de su categoría y, si hay 2 o más, aparecen botones (**Todos, Completos, Combos…**) para ver solo un tipo. Si ningún producto tiene categoría, se ve una sola lista como antes.

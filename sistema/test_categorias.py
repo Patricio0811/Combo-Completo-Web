@@ -107,11 +107,14 @@ class ListaAgrupadaTests(CategoriasBase):
         panel = html.split('id="categorias"')[1]
         self.assertIn("Pichangas", panel)
 
-    def test_los_botones_de_salto_muestran_cuantos_productos_hay(self):
-        nav = re.search(r'<nav class="chips".*?</nav>', self._html(), re.S).group(0)
-        self.assertRegex(nav, r"Completos\s*<span class=\"etq\">2</span>")
-        self.assertRegex(nav, r"Combos\s*<span class=\"etq\">1</span>")
-        self.assertRegex(nav, r"Sin categoría\s*<span class=\"etq\">1</span>")
+    def test_cada_categoria_es_una_lista_desplegable_cerrada_con_su_cantidad(self):
+        html = self._html()
+        for ancla, nombre, n in ((f"cat-{self.completos.pk}", "Completos", 2), (f"cat-{self.combos.pk}", "Combos", 1),
+                                 ("cat-sin", "Sin categoría", 1)):
+            seccion = self.seccion(html, ancla)
+            self.assertIn(f'<details class="desplegable" data-lista="{ancla}">', seccion)      # sin «open»: parte cerrada
+            titulo = re.search(r"<summary>.*?</summary>", seccion, re.S).group(0)
+            self.assertRegex(titulo, rf'{nombre}\s*<span class="etq">{n}</span>')
 
     def test_sin_productos_se_muestra_el_mensaje_vacio(self):
         Producto.objects.all().delete()
