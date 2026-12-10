@@ -1,11 +1,15 @@
 {% extends "sistema/base.html" %}
 {% block titulo %}Respaldo · El Combo Completo{% endblock %}
 {% block contenido %}
-<header class="encabezado"><h1>Respaldo</h1><p class="guia">Descarga una copia cifrada de los datos. Sin la clave de cifrado configurada en el sistema no se puede leer.</p></header>
+<header class="encabezado"><h1>Respaldo e informe de datos</h1><p class="guia">Estas descargas contienen datos de la aplicación; no son una copia del sitio web, su código ni su configuración.</p></header>
 <section class="panel">
-  <h2>Descargar respaldo</h2>
-  <p>Incluye los datos de la aplicación. Guárdalo en un lugar seguro, fuera de este servidor.</p>
-  <form method="post">{% csrf_token %}<button class="btn primario">Descargar respaldo cifrado</button></form>
-  <p class="ayuda">La restauración de respaldos no está disponible desde esta pantalla.</p>
+  <h2>Exportación cifrada</h2>
+  <p>Descarga los registros de la aplicación en un archivo cifrado. Incluye datos personales y hashes de contraseñas; protégelo y guárdalo fuera del servidor. Solo se puede abrir con la clave usada al generarlo: <code>FIELD_ENCRYPTION_KEY</code> o, si no se configuró, la derivada de <code>DJANGO_SECRET_KEY</code>. No pierdas ni cambies esa clave.</p>
+  <form method="post">{% csrf_token %}<button class="btn primario" name="formato" value="cifrado">Descargar archivo cifrado (.ccbk)</button></form>
+</section>
+<section class="panel">
+  <h2>Informe de datos legible</h2>
+  <p>Descarga un resumen de pedidos, pagos y existencias en texto plano. No incluye usuarios, contraseñas ni datos personales de clientes; no sirve para restaurar datos.</p>
+  <form method="post">{% csrf_token %}<button class="btn" name="formato" value="informe">Descargar informe (.txt)</button></form>
 </section>
 {% endblock %}

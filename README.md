@@ -67,7 +67,7 @@ Los datos no pasan de una base a la otra: al cambiar de SQLite a PostgreSQL empi
 | `cocina` | `cocina` | Personal de cocina |
 | `admin` | `admin` | Administrador |
 
-No hay registro público: el administrador crea las demás cuentas (garzón, cajero) en `/admin/`.
+No hay registro público: el administrador crea las demás cuentas (garzón, cajero) en `/admin/`. Para dar acceso de solo lectura al listado de usuarios y roles, crea la cuenta y luego edítala: asigna el rol **Consulta de usuarios**, marca **Personal del staff**, deja desmarcado **Superusuario** y asígnale únicamente los permisos «Can view user» y «Can view group» (Ver usuario y Ver grupo). No le asignes permisos de modificación ni otros permisos.
 **Cambia estas claves antes de la demo o de usar el sistema en el local.**
 
 ## Pantallas por rol
@@ -83,10 +83,11 @@ No hay registro público: el administrador crea las demás cuentas (garzón, caj
 | Administrador | `/inventario/` | Stock, alertas, entradas, ajustes y CRUD de insumos |
 | Administrador | `/reportes/` | Ventas por período, canal, día y medio de pago; ticket promedio; más vendidos |
 | Administrador | `/auditoria/` | Registro de anulaciones, ajustes y diferencias de caja |
-| Administrador | `/respaldo/` | Descarga una copia cifrada de los datos del sistema |
+| Administrador | `/respaldo/` | Descarga una exportación cifrada de los datos de la aplicación o un informe legible de pedidos, pagos y existencias; no copia el sitio |
+| Consulta de usuarios | `/admin/` | Solo lectura de usuarios y grupos/roles de Django |
 | Administrador | `/admin/` | Usuarios y roles |
 
-El administrador puede entrar a todas las pantallas. El respaldo se descarga como archivo `.ccbk`, cifrado con la clave del sistema: sin esa clave no se puede abrir. Todavía no hay una pantalla para restaurarlo.
+El administrador puede entrar a todas las pantallas. En `/respaldo/` puede descargar una exportación cifrada `.ccbk` de los registros de la aplicación o un informe legible `.txt` de pedidos, pagos y existencias. Ninguno incluye código ni archivos del sitio; el informe no contiene usuarios ni datos personales de clientes y no sirve para restaurar datos. La exportación cifrada incluye datos personales y hashes de contraseñas: conserva la clave de cifrado y guarda el archivo fuera del servidor.
 
 ## Guía rápida para probar (demo)
 
