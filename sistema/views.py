@@ -18,7 +18,8 @@ from .models import (
 from .permisos import rol_requerido
 from .services import ErrorNegocio
 
-INICIO = {"garzon": "garzon", "cocina": "cocina", "cajero": "caja", "admin": "reportes"}
+INICIO = {"garzon": "garzon", "cocina": "cocina", "cajero": "caja", "admin": "reportes",
+          "consulta": "admin:index"}
 
 
 def _pk(valor):
@@ -423,8 +424,18 @@ def auditoria(request):
 @rol_requerido("admin")
 def respaldo_pagina(request):
     if request.method == "POST":
+        formato = request.POST.get("formato", "cifrado")
+        if formato == "informe":
+            contenido = respaldo.generar_informe_datos().encode("utf-8")
+            services.auditar(request.user, "informe_datos_descargado", bytes=len(contenido))
+            response = HttpResponse(contenido, content_type="text/plain; charset=utf-8")
+            response["Content-Disposition"] = f'attachment; filename="{respaldo.nombre_informe()}"'
+            return response
+        if formato != "cifrado":
+            messages.error(request, "El formato de descarga no es válido.")
+            return redirect("respaldo")
         contenido = respaldo.generar_respaldo()
-        services.auditar(request.user, "respaldo_descargado", bytes=len(contenido))
+        services.auditar(request.user, "respaldo_descargado", bytes=len(contenido), formato="cifrado")
         response = HttpResponse(contenido, content_type="application/octet-stream")
         response["Content-Disposition"] = f'attachment; filename="{respaldo.nombre_archivo()}"'
         return response

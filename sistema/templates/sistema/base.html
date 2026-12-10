@@ -24,6 +24,7 @@
       <a href="{% url 'respaldo' %}" {% if n == 'respaldo' %}class="activo" aria-current="page"{% endif %}>Respaldo</a>
       <a href="{% url 'admin:index' %}">Usuarios y roles</a>
     {% endif %}
+    {% if user.rol == 'consulta' %}<a href="{% url 'admin:index' %}">Usuarios y roles</a>{% endif %}
   {% endwith %}</nav>
   <form method="post" action="{% url 'logout' %}" class="sesion">{% csrf_token %}
     <span>{{ user.get_full_name|default:user.username }} · {{ user.get_rol_display }}</span>

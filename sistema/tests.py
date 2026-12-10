@@ -1,6 +1,7 @@
 import json
 from decimal import Decimal
 
+from django.contrib.auth.models import Group, Permission
 from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
@@ -87,6 +88,32 @@ class PermisosYApiTests(Base):
 
     def test_sin_sesion_redirige_al_login(self):
         self.assertEqual(self.client.get(reverse("cocina")).status_code, 302)
+
+    def test_consulta_usuarios_solo_ve_usuarios_y_roles(self):
+        grupo = Group.objects.create(name="Consulta de usuarios")
+        permisos = Permission.objects.filter(
+            content_type__app_label__in=("sistema", "auth"),
+            codename__in=("view_usuario", "view_group"),
+        )
+        grupo.permissions.set(permisos)
+        consulta = Usuario.objects.create_user(
+            "consulta", password="x", rol=Usuario.Rol.CONSULTA, is_staff=True,
+        )
+        consulta.groups.add(grupo)
+        self.client.force_login(consulta)
+
+        self.assertRedirects(self.client.get(reverse("inicio")), reverse("admin:index"))
+        self.assertEqual(self.client.get(reverse("admin:index")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("admin:sistema_usuario_changelist")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("admin:auth_group_changelist")).status_code, 200)
+        detalle_usuario = self.client.get(reverse("admin:sistema_usuario_change", args=[self.admin.pk]))
+        self.assertEqual(detalle_usuario.status_code, 200)
+        self.assertNotContains(detalle_usuario, self.admin.password)
+        self.assertEqual(self.client.get(reverse("admin:auth_group_change", args=[grupo.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse("admin:sistema_usuario_add")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin:auth_group_add")).status_code, 403)
+        for nombre in ("caja", "respaldo", "reportes"):
+            self.assertEqual(self.client.get(reverse(nombre)).status_code, 403, nombre)
 
     def test_api_pedido_y_cocina_ordenada_por_llegada(self):
         self.client.force_login(self.garzon)
@@ -497,6 +524,22 @@ class RespaldoTests(Base):
         response = self.client.post(reverse("respaldo"))
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.content.startswith(b"CCBK1:"))
+
+    def test_informe_legible_no_expone_datos_personales(self):
+        self.pedir("domicilio", {"nombre": "Nombre Privado", "telefono": "123456789",
+                                 "direccion": "Direccion Privada"})
+        self.client.force_login(self.admin)
+        response = self.client.post(reverse("respaldo"), {"formato": "informe"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/plain; charset=utf-8")
+        self.assertIn(".txt", response["Content-Disposition"])
+        informe = response.content.decode("utf-8")
+        self.assertIn("EXISTENCIAS", informe)
+        self.assertIn("Pedidos no anulados: 1", informe)
+        self.assertIn("Pan | 9.000 | 8.000 | un", informe)
+        self.assertNotIn("Nombre Privado", informe)
+        self.assertNotIn("Direccion Privada", informe)
 
 
 class ComandaDePedidoAnuladoTests(Base):

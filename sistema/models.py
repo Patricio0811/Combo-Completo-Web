@@ -12,6 +12,7 @@ class Usuario(AbstractUser):
         COCINA = "cocina", "Personal de cocina"
         CAJERO = "cajero", "Cajero"
         ADMIN = "admin", "Administrador"
+        CONSULTA = "consulta", "Consulta de usuarios"
 
     rol = models.CharField(max_length=10, choices=Rol.choices, default=Rol.GARZON)
 
