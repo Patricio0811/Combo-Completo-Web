@@ -1,8 +1,8 @@
-"""Respaldo y restauración de todos los datos de la aplicación (app «sistema»).
+"""Exportación cifrada y generación de informes de datos de la aplicación.
 
 El archivo (.ccbk) va CIFRADO con la misma clave Fernet que protege teléfono y dirección de los clientes
 (FIELD_ENCRYPTION_KEY). Sin esa clave no se puede leer. Contiene contraseñas en forma de hash y datos personales,
-así que debe guardarse fuera del servidor y con acceso restringido."""
+así que debe guardarse fuera del servidor y con acceso restringido. No incluye el sitio, su código ni configuración."""
 import io
 import json
 import os
@@ -11,6 +11,7 @@ import tempfile
 from cryptography.fernet import InvalidToken
 from django.core.management import call_command
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from .campos import _fernet
@@ -33,11 +34,51 @@ def nombre_archivo():
     return f"respaldo-{timezone.localtime():%Y%m%d-%H%M}.ccbk"
 
 
+def nombre_informe():
+    return f"informe-datos-{timezone.localtime():%Y%m%d-%H%M}.txt"
+
+
 def generar_respaldo() -> bytes:
     buf = io.StringIO()
     call_command("dumpdata", "sistema", use_natural_foreign_keys=True, stdout=buf)
     paquete = {"version": 1, "creado": timezone.now().isoformat(), "datos": json.loads(buf.getvalue())}
     return MARCA + _fernet().encrypt(json.dumps(paquete).encode())
+
+
+def generar_informe_datos() -> str:
+    """Crea un informe de texto con datos operativos, sin cuentas ni datos personales de clientes."""
+    productos_activos = Producto.objects.filter(activo=True).count()
+    insumos = list(Insumo.objects.order_by("nombre"))
+    pedidos = Pedido.objects.exclude(estado=Pedido.Estado.ANULADO)
+    total_pedidos = pedidos.aggregate(total=Sum("total"))["total"] or 0
+    pagos = Pago.objects.aggregate(total=Sum("monto"))
+    total_pagos = pagos["total"] or 0
+    ahora = timezone.localtime()
+
+    def dinero(cantidad):
+        return f"${int(cantidad):,}".replace(",", ".")
+
+    lineas = [
+        "INFORME DE DATOS - EL COMBO COMPLETO",
+        f"Generado: {ahora:%Y-%m-%d %H:%M}",
+        "",
+        "RESUMEN",
+        f"Productos activos: {productos_activos}",
+        f"Insumos registrados: {len(insumos)}",
+        f"Pedidos no anulados: {pedidos.count()}",
+        f"Total de pedidos no anulados: {dinero(total_pedidos)}",
+        f"Pagos registrados: {Pago.objects.count()}",
+        f"Total de pagos registrados: {dinero(total_pagos)}",
+        "",
+        "EXISTENCIAS",
+        "Insumo | Stock actual | Stock mínimo | Unidad",
+    ]
+    lineas.extend(
+        f"{insumo.nombre} | {insumo.stock_actual} | {insumo.stock_minimo} | {insumo.unidad}"
+        for insumo in insumos
+    )
+    lineas.extend(["", "Este informe no incluye usuarios, contraseñas, datos de clientes ni archivos del sitio."])
+    return "\n".join(lineas) + "\n"
 
 
 def leer_respaldo(contenido: bytes) -> list:
