@@ -1,0 +1,11 @@
+{% extends "sistema/base.html" %}
+{% block titulo %}Ingreso bloqueado · El Combo Completo{% endblock %}
+{% block clase %}centrado{% endblock %}
+{% block contenido %}
+<section class="panel acceso">
+  <h1>Ingreso bloqueado</h1>
+  <p class="aviso error">Hubo demasiados intentos fallidos. Por seguridad, espera {{ minutos }} minuto{{ minutos|pluralize }} antes de volver a intentarlo.</p>
+  <p class="suave">Si olvidaste tu contraseña, pídele al administrador que la cambie.</p>
+  <a class="btn" href="{% url 'login' %}">Volver al ingreso</a>
+</section>
+{% endblock %}

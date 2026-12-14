@@ -2,10 +2,11 @@ from django.contrib.auth import views as auth
 from django.urls import path
 
 from . import views, views_crud as crud
+from .acceso import LoginSeguro
 
 urlpatterns = [
     path("", views.inicio, name="inicio"),
-    path("ingresar/", auth.LoginView.as_view(template_name="sistema/login.html"), name="login"),
+    path("ingresar/", LoginSeguro.as_view(), name="login"),
     path("salir/", auth.LogoutView.as_view(), name="logout"),
     path("garzon/", views.garzon, name="garzon"),
     path("api/pedidos/", views.api_pedido_crear, name="api_pedido_crear"),
