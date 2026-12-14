@@ -34,7 +34,7 @@ class PedidoTests(Base):
     def test_tres_canales_por_herencia(self):
         self.assertEqual(self.pedir("local").canal, "Local")
         self.assertEqual(self.pedir("retiro", {"nombre": "Ana"}).canal, "Retiro")
-        p = self.pedir("domicilio", {"nombre": "Luis", "telefono": "999", "direccion": "Calle 1", "envio": "1000"})
+        p = self.pedir("domicilio", {"nombre": "Luis", "telefono": "912345678", "direccion": "Calle 1", "envio": "1000"})
         self.assertEqual((p.canal, p.total), ("Domicilio", Decimal(4000)))
 
     def test_pedido_y_comanda_se_guardan_juntos(self):
@@ -233,7 +233,7 @@ class ValidacionNumericaTests(Base):
         for malo in self.MALOS:
             with self.assertRaises(services.ErrorNegocio, msg=malo):
                 services.crear_pedido(self.garzon, "domicilio",
-                                      {"nombre": "L", "telefono": "1", "direccion": "D", "envio": malo},
+                                      {"nombre": "L", "telefono": "912345678", "direccion": "D", "envio": malo},
                                       [{"producto": self.prod.pk, "cantidad": 1}])
         self.assertEqual(Pedido.objects.count(), 0)
 
@@ -334,7 +334,7 @@ class CanalesYCocinaTests(Base):
         self.assertEqual(Pedido.objects.count(), 0)
 
     def test_domicilio_exige_datos_y_costo_numerico(self):
-        base = {"nombre": "Luis", "telefono": "999", "direccion": "Calle 1", "envio": "1000"}
+        base = {"nombre": "Luis", "telefono": "912345678", "direccion": "Calle 1", "envio": "1000"}
         for campo in ("nombre", "telefono", "direccion"):
             self.assertEqual(self._crear_por_api(canal="domicilio", datos={**base, campo: " "}).status_code, 400, campo)
         for malo in ("abc", "1e3", "NaN", "-5", "$100", "1.000"):

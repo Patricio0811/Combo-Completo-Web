@@ -9,7 +9,7 @@ from . import services
 from .models import Agregado, ComponenteCombo, Pedido, Producto, RecetaAgregado, RegistroAuditoria
 from .tests import Base
 
-DOMICILIO = {"nombre": "Luis", "telefono": "999", "direccion": "Calle 1", "envio": "1500"}
+DOMICILIO = {"nombre": "Luis", "telefono": "912345678", "direccion": "Calle 1", "envio": "1500"}
 
 
 class CarreraTests(Base):

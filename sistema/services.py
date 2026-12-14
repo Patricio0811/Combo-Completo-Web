@@ -23,6 +23,26 @@ class ErrorNegocio(Exception):
 
 
 _ENTERO = re.compile(r"^\d{1,9}$")
+_TELEFONO = re.compile(r"^\+?[0-9 ]{6,20}$")
+MAX_CANTIDAD_LINEA = 99
+MAX_DIRECCION = 200
+
+
+def _cantidad_entera(valor):
+    """Cantidad de una línea del pedido (H-05). Solo enteros: 1.5, «abc» o true se rechazan en vez de
+    convertirse en silencio (int(1.5) daba 1 y el pedido se cobraba por una unidad)."""
+    if isinstance(valor, bool):
+        raise ErrorNegocio("La cantidad debe ser un número entero.")
+    if isinstance(valor, int):
+        cantidad = valor
+    else:
+        texto = str(valor).strip()
+        if not _ENTERO.match(texto):
+            raise ErrorNegocio("La cantidad debe ser un número entero, sin decimales.")
+        cantidad = int(texto)
+    if cantidad < 0 or cantidad > MAX_CANTIDAD_LINEA:
+        raise ErrorNegocio(f"La cantidad de cada producto debe estar entre 1 y {MAX_CANTIDAD_LINEA}.")
+    return cantidad
 # Stock: hasta 3 decimales con coma. Con punto solo 2, porque «1.500» podría ser mil quinientos y no 1,5.
 _DECIMAL = re.compile(r"^\d{1,9}(,\d{1,3}|\.\d{1,2})?$")
 
@@ -171,7 +191,7 @@ def _leer_items(items):
         raise ErrorNegocio("Datos del pedido no válidos.")
     lineas = []
     for i in items:
-        cantidad = int(i["cantidad"])
+        cantidad = _cantidad_entera(i["cantidad"])
         if cantidad <= 0:
             continue
         sin = i.get("sin") or []
@@ -265,6 +285,10 @@ def crear_pedido(usuario, canal, datos, items, observaciones="", agregados=None)
         nombre, tel, dire = (str(datos.get(k, "")).strip() for k in ("nombre", "telefono", "direccion"))
         if not (nombre and tel and dire):
             raise ErrorNegocio("Para Domicilio indica nombre, teléfono y dirección.")
+        if not _TELEFONO.match(tel):      # H-06
+            raise ErrorNegocio("Teléfono no válido: usa solo números, espacios y +, entre 6 y 20 caracteres.")
+        if len(dire) > MAX_DIRECCION:
+            raise ErrorNegocio(f"La dirección no puede superar los {MAX_DIRECCION} caracteres.")
         envio = leer_entero(datos.get("envio") or "0", "Costo de envío")
         sumar = datos.get("sumar_envio", True)
         if not isinstance(sumar, bool):
