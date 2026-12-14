@@ -1,8 +1,22 @@
-db.sqlite3
+# Entorno y archivos de Python
 __pycache__/
 *.pyc
 venv/
 .venv/
+staticfiles/
+
+# Datos y secretos: nunca se versionan (hallazgo H-07, prueba S-07)
 .env
-venv/
+.env.*
+!.env.example
 datos.json
+*.sqlite3
+*.sqlite3-journal
+*.ccbk
+*.pem
+*.key
+respaldos/
+
+# Archivos de trabajo locales
+capturas
+menu.md
