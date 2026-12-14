@@ -148,6 +148,12 @@ STORAGES = {
 }
 FIELD_ENCRYPTION_KEY = os.environ.get('FIELD_ENCRYPTION_KEY') or None
 
+# Sesión (H-04): dura como máximo un turno de trabajo. La cookie no es legible desde JavaScript
+# y no se envía en peticiones iniciadas por otros sitios.
+SESSION_COOKIE_AGE = int(os.environ.get('DJANGO_SESION_HORAS', '12')) * 3600
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
 
 if not DEBUG:
