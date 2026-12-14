@@ -1,4 +1,5 @@
 {% extends "sistema/base.html" %}
+{% load static %}
 {% load sistema_extras %}
 {% block titulo %}Caja · El Combo Completo{% endblock %}
 {% block contenido %}
@@ -34,11 +35,11 @@
   {% if pagados %}
   <p class="ayuda">Pedidos con pagos de los últimos 7 días. La devolución se descuenta de la caja actual y queda en auditoría. «Reponer ingredientes» se marca sola si la cocina aún no empieza el pedido; déjala sin marcar si la comida ya se preparó.</p>
   <form method="post" class="en-linea">{% csrf_token %}<input type="hidden" name="accion" value="anular">
-    <select name="pedido" aria-label="Pedido pagado" required onchange="this.form.reponer.checked = this.selectedOptions[0].dataset.sinPreparar === '1'"><option value="">— Elige un pedido —</option>{% for p in pagados %}<option value="{{ p.pk }}"{% if p.sin_preparar %} data-sin-preparar="1"{% endif %}>#{{ p.pk }} · {{ p.canal }} {{ p.referencia }} · ${{ p.cobrado|clp }} · {{ p.fecha_hora|date:"d/m H:i" }}</option>{% endfor %}</select>
+    <select name="pedido" aria-label="Pedido pagado" required data-marca-reponer><option value="">— Elige un pedido —</option>{% for p in pagados %}<option value="{{ p.pk }}"{% if p.sin_preparar %} data-sin-preparar="1"{% endif %}>#{{ p.pk }} · {{ p.canal }} {{ p.referencia }} · ${{ p.cobrado|clp }} · {{ p.fecha_hora|date:"d/m H:i" }}</option>{% endfor %}</select>
     <select name="metodo_devolucion" aria-label="Cómo se devuelve el dinero"><option value="">Devolver por el mismo medio</option>{% for v, n in metodos %}<option value="{{ v }}">Devolver en {{ n|lower }}</option>{% endfor %}</select>
     <input name="motivo" placeholder="Motivo de la devolución" aria-label="Motivo de la devolución" required>
     <label class="check"><input type="checkbox" name="reponer" autocomplete="off"> Reponer ingredientes</label>
-    <button class="btn peligro chico" onclick="return this.form.reportValidity() &amp;&amp; confirm('¿Anular el pedido y registrar la devolución?')">Anular y devolver</button></form>
+    <button class="btn peligro chico" data-confirmar="¿Anular el pedido y registrar la devolución?">Anular y devolver</button></form>
   {% else %}<p class="vacio">No hay pedidos pagados en los últimos 7 días.</p>{% endif %}
   {% endif %}
 </section>
@@ -51,7 +52,7 @@
       <td class="num"><span class="moneda"><input name="contado_{{ m }}" data-tipo="entero" data-cero inputmode="numeric" maxlength="9" size="9" value="0" aria-label="Contado en {{ nombre }}"></span></td></tr>{% endfor %}
     </tbody><tfoot><tr><th>Total</th><th class="num">${{ total_esperado|clp }}</th><th></th></tr></tfoot></table>
     {% if devoluciones %}<p class="ayuda">Lo registrado ya descuenta ${{ devoluciones|clp }} en devoluciones.</p>{% endif %}
-    <button class="btn primario grande" onclick="return confirm('¿Cerrar la caja? Los pagos registrados quedarán incluidos en este cierre.')">Cerrar caja</button>
+    <button class="btn primario grande" data-confirmar="¿Cerrar la caja? Los pagos registrados quedarán incluidos en este cierre.">Cerrar caja</button>
   </form>
   {% if cierres %}<h3>Últimos cierres</h3><ul class="plano">{% for c in cierres %}
     <li>{{ c.fecha_hora|date:"d/m H:i" }} · {{ c.usuario.username }} · diferencia
@@ -59,3 +60,4 @@
 </section>
 </div>
 {% endblock %}
+{% block js %}<script src="{% static 'sistema/caja.js' %}"></script>{% endblock %}
